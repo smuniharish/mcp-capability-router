@@ -17,6 +17,8 @@ from refresh_engine import RefreshMode, ResourceSelector
 from ._internal.model import Flag, FrozenModel, NonEmptyText, PositiveInt, ServerId, Text
 from .adapters import FastMCPTarget
 from .contracts import AdapterFactory
+from .contracts import CapabilityRequest as CapabilityRequest
+from .contracts import ServerRequest as ServerRequest
 from .models import Capability, CapabilityType, Tool
 from .refresh import RefreshPolicy
 from .resilience import ResiliencePolicy
@@ -26,13 +28,6 @@ type CapabilityFilter = Callable[[Capability], bool]
 
 type ToolFilter = Callable[[Tool], bool]
 """Decides whether a tool may be routed."""
-
-
-class ServerRequest(FrozenModel):
-    """Names a registered server."""
-
-    server_id: ServerId
-    """The ID of the server."""
 
 
 class RegisterServerRequest(FrozenModel):
@@ -200,13 +195,6 @@ class RetrieveRequest(FrozenModel):
     `on_query_miss`."""
 
 
-class CapabilityRequest(FrozenModel):
-    """Names a capability."""
-
-    capability_id: NonEmptyText
-    """The ID of the capability, as in `docs:tool:search`."""
-
-
 class ExecuteRequest(FrozenModel):
     """Calls a tool."""
 
@@ -215,6 +203,12 @@ class ExecuteRequest(FrozenModel):
 
     arguments: Mapping[str, Any] = Field(default={}, repr=False)
     """The tool arguments. Left out of the `repr`, since they may hold credentials."""
+
+
+class ToolCallRequest(FrozenModel):
+    """Supplies arguments to a tool that has already been routed."""
+
+    arguments: Mapping[str, Any] = Field(default={}, repr=False)
 
 
 class ResourceTemplateRequest(FrozenModel):

@@ -6,7 +6,6 @@ is set; these tests verify their wiring in every test run.
 
 from __future__ import annotations
 
-import gc
 import importlib.util
 import json
 import sys
@@ -88,14 +87,6 @@ async def test_semantic_retrieval(capsys: pytest.CaptureFixture[str]) -> None:
     )
 
 
-# qdrant-client's local persistence, which RetrievalLoom uses for vectors in a data
-# directory, leaks the probe connection it opens on first use. Collect it here, while
-# the warning is filtered, instead of in whichever test runs next.
-@pytest.mark.filterwarnings(
-    "ignore:Exception ignored while finalizing database connection"
-    "|Exception ignored in. <sqlite3.Connection"
-    ":pytest.PytestUnraisableExceptionWarning"
-)
 async def test_durable_index(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
     embedder = LangChainEmbedder(DeterministicFakeEmbedding(size=32))
     await load("18_durable_index.py").main(tmp_path, embedder)
@@ -104,7 +95,6 @@ async def test_durable_index(capsys: pytest.CaptureFixture[str], tmp_path: Path)
     assert lines[0].removeprefix("first") == lines[2].removeprefix("restarted")
     assert lines[1] != "first: embedded 0 capability texts"
     assert lines[3] == "restarted: embedded 0 capability texts"
-    gc.collect()
 
 
 async def test_agent_middleware(capsys: pytest.CaptureFixture[str]) -> None:
@@ -141,6 +131,8 @@ async def test_agent_swarm(capsys: pytest.CaptureFixture[str]) -> None:
         ]
     )
     await load("12_agent_swarm.py").main(model)
+    assert {"search_customers", "transfer_to_billing"} <= set(model.calls[0])
+    assert "issue_refund" in model.calls[2]
     assert capsys.readouterr().out.splitlines() == [
         "called search_customers: success",
         "called transfer_to_billing: success",

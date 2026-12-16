@@ -18,6 +18,7 @@ from mcp_capability_router import (
     MCPAdapter,
     MCPRuntime,
     RegisterServerRequest,
+    ResourceReadRequest,
     RetrieveRequest,
 )
 
@@ -59,8 +60,8 @@ class GeneratedServer(MCPAdapter):
     async def call_tool(self, request: AdapterToolRequest) -> str:
         return f"{request.name} done"
 
-    async def read_resource(self, uri: str) -> str:
-        return uri
+    async def read_resource(self, request: ResourceReadRequest) -> str:
+        return request.uri
 
     async def get_prompt(self, request: AdapterPromptRequest) -> str:
         return request.name

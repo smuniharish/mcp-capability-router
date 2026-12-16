@@ -29,7 +29,7 @@ an example needs, such as `pip install "mcp-capability-router[langchain]"`.
 | [`08_semantic_retrieval.py`](08_semantic_retrieval.py) | Hybrid ranking by words and meaning, with an optional cross-encoder reranker. | |
 | [`09_langgraph_workflow.py`](09_langgraph_workflow.py) | Routing inside a deterministic LangGraph workflow. | `langchain` |
 | [`10_agent_middleware.py`](10_agent_middleware.py) | A LangChain agent that sees only the tools each turn needs. | `langchain` |
-| [`12_agent_swarm.py`](12_agent_swarm.py) | A langgraph-swarm network of agents scoped to one server each. | `langchain` |
+| [`12_agent_swarm.py`](12_agent_swarm.py) | A support agent looks up a customer before handing a simulated refund to the billing agent. Each agent is scoped to one server. | `langchain` |
 | [`13_postgres_registry.py`](13_postgres_registry.py) | PostgreSQL registry and per-server StateStore shared by processes. | |
 | [`14_stdio_servers.py`](14_stdio_servers.py) | The official Filesystem MCP server, launched over stdio. | |
 | [`15_scale.py`](15_scale.py) | Routing among 10,000 capabilities from 20 servers. | |

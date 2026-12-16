@@ -13,7 +13,7 @@ from pydantic import Field, model_validator
 
 from ._internal.model import FrozenModel
 from ._internal.translation import record_http_failure, translate_error, translated
-from .contracts import AdapterPromptRequest, AdapterToolRequest, MCPAdapter
+from .contracts import AdapterPromptRequest, AdapterToolRequest, MCPAdapter, ResourceReadRequest
 from .errors import InvalidRequestError, ToolExecutionError
 from .models import CapabilityType
 
@@ -225,10 +225,10 @@ class FastMCPAdapter(MCPAdapter):
         return result
 
     async def read_resource(
-        self, uri: str
+        self, request: ResourceReadRequest
     ) -> list[types.TextResourceContents | types.BlobResourceContents]:
-        """Read the resource at `uri`."""
-        return await translated(self._client.read_resource(uri))
+        """Read the requested resource."""
+        return await translated(self._client.read_resource(request.uri))
 
     async def get_prompt(self, request: AdapterPromptRequest) -> types.GetPromptResult:
         """Render the requested prompt."""

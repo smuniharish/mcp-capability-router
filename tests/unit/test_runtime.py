@@ -14,6 +14,8 @@ from refresh_engine import RefreshMode, RefreshRequest, RefreshStatus, TagSelect
 from mcp_capability_router import (
     AdapterToolRequest,
     Capability,
+    CapabilityBatchRequest,
+    CapabilityIdsRequest,
     CapabilityNotFoundError,
     CapabilityRequest,
     CapabilityTypeError,
@@ -44,6 +46,7 @@ from mcp_capability_router import (
     ServerNotFoundError,
     ServerRequest,
     Tool,
+    ToolCallRequest,
     ToolRequest,
 )
 from tests.support import (
@@ -62,8 +65,6 @@ if TYPE_CHECKING:
     from collections.abc import (
         AsyncIterator,
         Callable,
-        Collection,
-        Iterable,
         Mapping,
         Sequence,
     )
@@ -191,7 +192,7 @@ class TestRegistration:
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
         class StickyRegistry(InMemoryRegistry):
-            async def remove_server(self, server_id: str) -> None:
+            async def remove_server(self, request: ServerRequest) -> None:
                 raise OSError("disk full")
 
         async with MCPRuntime(RuntimeConfig(registry=StickyRegistry())) as runtime:
@@ -558,7 +559,10 @@ class TestOperations:
         assert (routed.capability_id, routed.server_id) == ("crm:tool:search", "crm")
         assert routed.input_schema == {"type": "object", "properties": {}}
         assert routed.output_schema is None
-        assert await routed({"q": "x"}) == {"tool": "search", "arguments": {"q": "x"}}
+        assert await routed(ToolCallRequest(arguments={"q": "x"})) == {
+            "tool": "search",
+            "arguments": {"q": "x"},
+        }
         renamed = await runtime.tool(ToolRequest(capability_id="crm:tool:search", name="crm_find"))
         assert renamed.name == "crm_find"
         with pytest.raises(CapabilityTypeError):
@@ -684,7 +688,9 @@ class TestClose:
 
         registry = Gated()
         runtime = MCPRuntime(RuntimeConfig(registry=registry))
-        await registry.upsert_many([tool("crm", "search", "Search records")])
+        await registry.upsert_many(
+            CapabilityBatchRequest(capabilities=[tool("crm", "search", "Search records")])
+        )
         query = asyncio.create_task(runtime.retrieve(retrieve("search", include_unhealthy=True)))
         await registry.listing.wait()
         await runtime.close()
@@ -794,6 +800,40 @@ class TestClose:
         assert other.closes == 1
         await runtime.close()
         assert (adapter.closes, other.closes) == (1, 1)
+
+    async def test_cancellation_during_registry_close_still_closes_the_retriever(self) -> None:
+        class GatedRegistry(InMemoryRegistry):
+            def __init__(self) -> None:
+                super().__init__()
+                self.closing = asyncio.Event()
+                self.release = asyncio.Event()
+                self.finished = False
+
+            async def close(self) -> None:
+                self.closing.set()
+                await self.release.wait()
+                self.finished = True
+
+        registry = GatedRegistry()
+        retriever = LoomRetriever()
+        runtime = MCPRuntime(RuntimeConfig(registry=registry, retriever=retriever))
+        await register(runtime, "crm", refresh=ON_REGISTER)
+        assert await runtime.retrieve(retrieve("search"))
+        assert retriever.engine is not None
+        closing = asyncio.create_task(runtime.close())
+        try:
+            await registry.closing.wait()
+            closing.cancel()
+            await asyncio.sleep(0)
+            closing.cancel()
+            registry.release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await closing
+            assert registry.finished
+            assert retriever.engine is None
+        finally:
+            registry.release.set()
+            await retriever.close()
 
     async def test_a_repeated_close_reports_errors_of_the_adapters_it_waited_for(self) -> None:
         class FailingClose(FakeAdapter):
@@ -979,7 +1019,9 @@ class TestConcurrentLifecycle:
     async def test_first_refresh_prunes_capabilities_the_server_dropped(self) -> None:
         registry = InMemoryRegistry()
         await registry.upsert_many(
-            [tool("crm", "retired"), tool("crm", "search"), tool("billing", "pay")]
+            CapabilityBatchRequest(
+                capabilities=[tool("crm", "retired"), tool("crm", "search"), tool("billing", "pay")]
+            )
         )
         async with MCPRuntime(RuntimeConfig(registry=registry)) as runtime:
             await register(runtime, "crm", refresh=ON_REGISTER)
@@ -1039,17 +1081,17 @@ class ForgettingRetriever(LoomRetriever):
         self.forgotten: list[str] = []
         self.fail = fail
 
-    async def forget(self, capability_ids: Collection[str]) -> None:
-        self.forgotten.extend(capability_ids)
+    async def forget(self, request: CapabilityIdsRequest) -> None:
+        self.forgotten.extend(request.capability_ids)
         if self.fail:
             raise RuntimeError("index unavailable")
-        await super().forget(capability_ids)
+        await super().forget(request)
 
 
 async def test_removed_capabilities_are_forgotten_by_the_retriever() -> None:
     retriever = ForgettingRetriever()
     registry = InMemoryRegistry()
-    await registry.upsert_many([tool("crm", "retired")])
+    await registry.upsert_many(CapabilityBatchRequest(capabilities=[tool("crm", "retired")]))
     factory = Factory()
     async with MCPRuntime(RuntimeConfig(registry=registry, retriever=retriever)) as runtime:
         await register(runtime, "crm", factory, refresh=ON_REGISTER)
@@ -1105,10 +1147,10 @@ async def test_capability_records_survive_custom_registries() -> None:
             super().__init__()
             self.upserts: list[list[str]] = []
 
-        async def upsert_many(self, capabilities: Iterable[Capability]) -> None:
-            items = list(capabilities)
+        async def upsert_many(self, request: CapabilityBatchRequest) -> None:
+            items = list(request.capabilities)
             self.upserts.append(capability_ids(items))
-            await super().upsert_many(items)
+            await super().upsert_many(request)
 
     registry = Listing()
     async with MCPRuntime(RuntimeConfig(registry=registry)) as runtime:

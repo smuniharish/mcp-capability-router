@@ -11,6 +11,9 @@ from pydantic import ValidationError
 
 import mcp_capability_router.interceptors as interceptors
 from mcp_capability_router import (
+    CacheClearRequest,
+    CacheInvalidationRequest,
+    CacheKeyRequest,
     CacheSetRequest,
     ExecuteRequest,
     InMemoryResultCacheStore,
@@ -72,23 +75,26 @@ class TestInMemoryResultCacheStore:
         store = InMemoryResultCacheStore(InMemoryResultCacheStoreConfig(max_entries=2))
         await store.set(CacheSetRequest(key="a", value=1, ttl=60))
         await store.set(CacheSetRequest(key="b", value=2, ttl=60))
-        assert await store.get("a") == 1
+        assert await store.get(CacheKeyRequest(key="a")) == 1
         await store.set(CacheSetRequest(key="c", value=3, ttl=60))
         assert len(store) == 2
-        assert await store.get("b") is None
-        assert await store.get("a") == 1
+        assert await store.get(CacheKeyRequest(key="b")) is None
+        assert await store.get(CacheKeyRequest(key="a")) == 1
         await store.set(CacheSetRequest(key="d", value=4, ttl=0.001))
-        assert await store.get("d") == 4
+        assert await store.get(CacheKeyRequest(key="d")) == 4
         now += 0.002
-        assert await store.get("d") is None
+        assert await store.get(CacheKeyRequest(key="d")) is None
         assert len(store) == 1
 
     async def test_clears_by_prefix(self) -> None:
         store = InMemoryResultCacheStore()
         for key in ("crm:1", "crm:2", "billing:1"):
             await store.set(CacheSetRequest(key=key, value=key, ttl=60))
-        await store.clear("crm:")
-        assert [await store.get(key) for key in ("crm:1", "billing:1")] == [None, "billing:1"]
+        await store.clear(CacheClearRequest(prefix="crm:"))
+        assert [await store.get(CacheKeyRequest(key=key)) for key in ("crm:1", "billing:1")] == [
+            None,
+            "billing:1",
+        ]
         await store.clear()
         assert len(store) == 0
         await store.close()
@@ -142,7 +148,7 @@ class TestToolResultCache:
         )
         assert results == ["alice", "bob", "alice"]
         assert (alice.calls, bob.calls) == (1, 1)
-        await cache.invalidate("crm")
+        await cache.invalidate(CacheInvalidationRequest(server_id="crm"))
         assert (
             await cache(InterceptorRequest(context=call(q="a", tenant="bob"), call_next=bob))
             == "bob"
@@ -337,10 +343,10 @@ class TestToolResultCache:
         assert second == result
         assert second is not result
         assert second.structured_content is not result.structured_content
-        await cache.invalidate("billing")
+        await cache.invalidate(CacheInvalidationRequest(server_id="billing"))
         await cache(InterceptorRequest(context=call(), call_next=counter))
         assert counter.calls == 1
-        await cache.invalidate("crm")
+        await cache.invalidate(CacheInvalidationRequest(server_id="crm"))
         await cache(InterceptorRequest(context=call(), call_next=counter))
         assert counter.calls == 2
         await cache.invalidate()

@@ -90,3 +90,20 @@ version from the CPU wheel index. Neither audit found known vulnerabilities.
   LangGraph integrations; the OpenAI examples require a live endpoint.
 - **Zensical 0.1.6, mkdocstrings-python 2.0.11, griffe-pydantic 1.3.2:** the strict
   documentation build and link validation pass.
+
+### SQLite lifecycle
+
+RetrievalLoom's default metadata store owns a SQLAlchemy async engine backed by
+`aiosqlite`. Its `close` disposes that engine. The router lets startup and
+shutdown complete before forwarding cancellation, rather than dropping the
+engine while its connections are still open.
+
+File-backed Qdrant has a separate upstream defect. In `qdrant-client` 1.20.1,
+`CollectionPersistence` opens a temporary `sqlite3` database to detect thread
+safety. Its context manager manages transactions but does not close the
+connection, so Python 3.13 and newer can report a `ResourceWarning` when the
+probe is finalized. The router does not own the probe and cannot close it.
+Neither the current release nor the upstream default branch contains a fix.
+For durable dense indexes, the existing
+[Qdrant server configuration](https://mcp-capabilty-router.readthedocs.io/en/latest/guides/retrieval/#a-durable-or-shared-index)
+avoids the local probe without changing warning handling.

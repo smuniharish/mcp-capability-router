@@ -16,6 +16,7 @@ from mcp_capability_router import (
     MCPAdapter,
     Prompt,
     Resource,
+    ResourceReadRequest,
     Tool,
 )
 
@@ -139,9 +140,9 @@ class FakeAdapter(MCPAdapter):
         await self._step("call_tool", (name, dict(arguments)))
         return {"tool": name, "arguments": dict(arguments)}
 
-    async def read_resource(self, uri: str) -> Any:
-        await self._step("read_resource", uri)
-        return f"contents of {uri}"
+    async def read_resource(self, request: ResourceReadRequest) -> Any:
+        await self._step("read_resource", request.uri)
+        return f"contents of {request.uri}"
 
     async def get_prompt(self, request: AdapterPromptRequest) -> Any:
         name, arguments = request.name, request.arguments

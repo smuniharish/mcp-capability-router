@@ -4,8 +4,8 @@
 | --- | --- |
 | `CapabilityRegistry` | `upsert_many`, `remove`, `remove_server`, `get`, `list` |
 | `CapabilityRetriever` | `retrieve(CandidateRetrievalRequest(...))` |
-| `Embedder` | `embed_documents(texts)`, `embed_query(text)` |
-| `MCPAdapter` | `connect`, `close`, three list methods, `call_tool`, `read_resource`, `get_prompt` |
+| `Embedder` | `embed_documents(EmbedDocumentsRequest)`, `embed_query(EmbedQueryRequest)` |
+| `MCPAdapter` | `connect`, `close`, list methods, `call_tool`, `read_resource(ResourceReadRequest)`, `get_prompt` |
 | `Interceptor` | `__call__(InterceptorRequest(...))` |
 | `ResultCacheStore` | `get`, `set(CacheSetRequest(...))`, `clear(prefix="")` |
 | refresh-engine `StateStore` | `load_all`, `transaction` |

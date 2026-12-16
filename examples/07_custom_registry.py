@@ -33,13 +33,17 @@ from refresh_engine import (
 
 from mcp_capability_router import (
     Capability,
+    CapabilityBatchRequest,
+    CapabilityIdsRequest,
     CapabilityRegistry,
+    CapabilityRequest,
     MCPRuntime,
     RefreshPolicy,
     RegisterServerRequest,
     RegistryListRequest,
     RetrieveRequest,
     RuntimeConfig,
+    ServerRequest,
     Tool,
 )
 
@@ -105,7 +109,7 @@ class SQLiteRegistry(CapabilityRegistry):
     def __init__(self, database: SQLite) -> None:
         self._database = database
 
-    async def upsert_many(self, capabilities: Iterable[Capability]) -> None:
+    async def upsert_many(self, request: CapabilityBatchRequest) -> None:
         await self._database.apply(
             (
                 "INSERT OR REPLACE INTO capabilities VALUES (:id, :server_id, :type, :document)",
@@ -116,30 +120,33 @@ class SQLiteRegistry(CapabilityRegistry):
                         "type": str(capability.type),
                         "document": capability_to_json(capability),
                     }
-                    for capability in capabilities
+                    for capability in request.capabilities
                 ],
             )
         )
 
-    async def remove(self, capability_id: str) -> None:
-        await self._database.fetch("DELETE FROM capabilities WHERE id = :id", {"id": capability_id})
-
-    async def remove_server(self, server_id: str) -> None:
+    async def remove(self, request: CapabilityRequest) -> None:
         await self._database.fetch(
-            "DELETE FROM capabilities WHERE server_id = :server_id", {"server_id": server_id}
+            "DELETE FROM capabilities WHERE id = :id", {"id": request.capability_id}
         )
 
-    async def get(self, capability_id: str) -> Capability | None:
+    async def remove_server(self, request: ServerRequest) -> None:
+        await self._database.fetch(
+            "DELETE FROM capabilities WHERE server_id = :server_id",
+            {"server_id": request.server_id},
+        )
+
+    async def get(self, request: CapabilityRequest) -> Capability | None:
         rows = await self._database.fetch(
-            "SELECT document FROM capabilities WHERE id = :id", {"id": capability_id}
+            "SELECT document FROM capabilities WHERE id = :id", {"id": request.capability_id}
         )
         return capability_from_json(rows[0][0]) if rows else None
 
-    async def get_many(self, capability_ids: Iterable[str]) -> dict[str, Capability]:
+    async def get_many(self, request: CapabilityIdsRequest) -> dict[str, Capability]:
         """Fetch every capability in one query instead of one query per ID."""
         rows = await self._database.fetch(
             "SELECT id, document FROM capabilities WHERE id IN (SELECT value FROM json_each(:ids))",
-            {"ids": json.dumps(list(capability_ids))},
+            {"ids": json.dumps(list(request.capability_ids))},
         )
         return {row[0]: capability_from_json(row[1]) for row in rows}
 

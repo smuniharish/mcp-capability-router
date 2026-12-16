@@ -28,7 +28,17 @@ from typing import TYPE_CHECKING, Any
 
 from mcp import types
 
-from mcp_capability_router import CacheSetRequest, CandidateRetrievalRequest, RegistryListRequest
+from mcp_capability_router import (
+    CacheClearRequest,
+    CacheKeyRequest,
+    CacheSetRequest,
+    CandidateRetrievalRequest,
+    CapabilityBatchRequest,
+    CapabilityIdsRequest,
+    CapabilityRequest,
+    RegistryListRequest,
+    ServerRequest,
+)
 
 from ._internal.ids import make_id
 from .contracts import CapabilityRegistry, CapabilityRetriever, MCPAdapter
@@ -61,8 +71,9 @@ def _check(condition: bool, message: str) -> None:
         raise AssertionError(message)
 
 
-def sample_capabilities(server_id: str = "contract") -> list[Capability]:
-    """Return a tool, a resource, a resource template, and a prompt of `server_id`."""
+def sample_capabilities(request: ServerRequest | None = None) -> list[Capability]:
+    """Return a tool, resource, resource template and prompt for the requested server."""
+    server_id = request.server_id if request is not None else "contract"
     return [
         Tool(
             capability_id=make_id(server_id, CapabilityType.TOOL, "search_tickets"),
@@ -216,9 +227,11 @@ class CapabilityRegistryContract(_Contract, ABC):
 
         async def scenario(registry: CapabilityRegistry) -> None:
             capabilities = sample_capabilities()
-            await registry.upsert_many(capabilities)
+            await registry.upsert_many(CapabilityBatchRequest(capabilities=capabilities))
             for capability in capabilities:
-                stored = await registry.get(capability.capability_id)
+                stored = await registry.get(
+                    CapabilityRequest(capability_id=capability.capability_id)
+                )
                 _check(stored == capability, f"get returned {stored!r}, not {capability!r}")
 
         self._run(scenario)
@@ -236,9 +249,9 @@ class CapabilityRegistryContract(_Contract, ABC):
                 description="Changed.",
                 input_schema=tool.input_schema,
             )
-            await registry.upsert_many([tool])
-            await registry.upsert_many([changed])
-            stored = await registry.get(tool.capability_id)
+            await registry.upsert_many(CapabilityBatchRequest(capabilities=[tool]))
+            await registry.upsert_many(CapabilityBatchRequest(capabilities=[changed]))
+            stored = await registry.get(CapabilityRequest(capability_id=tool.capability_id))
             _check(stored == changed, f"upsert kept {stored!r}")
             listed = await registry.list()
             _check(len(listed) == 1, f"upsert duplicated the capability: {listed!r}")
@@ -249,7 +262,10 @@ class CapabilityRegistryContract(_Contract, ABC):
         """Getting an ID that is not stored returns `None`."""
 
         async def scenario(registry: CapabilityRegistry) -> None:
-            _check(await registry.get("missing:tool:x") is None, "get invented a capability")
+            _check(
+                await registry.get(CapabilityRequest(capability_id="missing:tool:x")) is None,
+                "get invented a capability",
+            )
 
         self._run(scenario)
 
@@ -258,9 +274,9 @@ class CapabilityRegistryContract(_Contract, ABC):
 
         async def scenario(registry: CapabilityRegistry) -> None:
             capabilities = sample_capabilities()
-            await registry.upsert_many(capabilities)
+            await registry.upsert_many(CapabilityBatchRequest(capabilities=capabilities))
             ids = [capabilities[0].capability_id, "missing:tool:x", capabilities[2].capability_id]
-            found = await registry.get_many(ids)
+            found = await registry.get_many(CapabilityIdsRequest(capability_ids=tuple(ids)))
             expected = {c.capability_id: c for c in (capabilities[0], capabilities[2])}
             _check(found == expected, f"get_many returned {found!r}")
 
@@ -270,8 +286,9 @@ class CapabilityRegistryContract(_Contract, ABC):
         """`list` returns every capability, or those of one server or type."""
 
         async def scenario(registry: CapabilityRegistry) -> None:
-            first, second = sample_capabilities("first"), sample_capabilities("second")
-            await registry.upsert_many([*first, *second])
+            first = sample_capabilities(ServerRequest(server_id="first"))
+            second = sample_capabilities(ServerRequest(server_id="second"))
+            await registry.upsert_many(CapabilityBatchRequest(capabilities=[*first, *second]))
             everything = {c.capability_id for c in await registry.list()}
             _check(
                 everything == {c.capability_id for c in [*first, *second]},
@@ -304,15 +321,16 @@ class CapabilityRegistryContract(_Contract, ABC):
         """`remove` drops one capability; `remove_server` drops a whole server."""
 
         async def scenario(registry: CapabilityRegistry) -> None:
-            first, second = sample_capabilities("first"), sample_capabilities("second")
-            await registry.upsert_many([*first, *second])
-            await registry.remove(first[0].capability_id)
-            await registry.remove("missing:tool:x")
+            first = sample_capabilities(ServerRequest(server_id="first"))
+            second = sample_capabilities(ServerRequest(server_id="second"))
+            await registry.upsert_many(CapabilityBatchRequest(capabilities=[*first, *second]))
+            await registry.remove(CapabilityRequest(capability_id=first[0].capability_id))
+            await registry.remove(CapabilityRequest(capability_id="missing:tool:x"))
             _check(
-                await registry.get(first[0].capability_id) is None,
+                await registry.get(CapabilityRequest(capability_id=first[0].capability_id)) is None,
                 "remove kept the capability",
             )
-            await registry.remove_server("second")
+            await registry.remove_server(ServerRequest(server_id="second"))
             remaining = {c.capability_id for c in await registry.list()}
             _check(
                 remaining == {c.capability_id for c in first[1:]},
@@ -347,7 +365,9 @@ class CapabilityRetrieverContract(_Contract, ABC):
         """Results are distinct candidates, at most `limit` of them."""
 
         async def scenario(retriever: CapabilityRetriever) -> None:
-            candidates = sample_capabilities("first") + sample_capabilities("second")
+            candidates = sample_capabilities(
+                ServerRequest(server_id="first")
+            ) + sample_capabilities(ServerRequest(server_id="second"))
             for limit in (1, 2, len(candidates) + 5):
                 results = await retriever.retrieve(
                     CandidateRetrievalRequest(
@@ -402,8 +422,14 @@ class ResultCacheStoreContract(_Contract, ABC):
 
         async def scenario(store: ResultCacheStore) -> None:
             await store.set(CacheSetRequest(key="server:key", value={"value": 1}, ttl=60.0))
-            _check(await store.get("server:key") == {"value": 1}, "get lost the value")
-            _check(await store.get("server:missing") is None, "get invented a value")
+            _check(
+                await store.get(CacheKeyRequest(key="server:key")) == {"value": 1},
+                "get lost the value",
+            )
+            _check(
+                await store.get(CacheKeyRequest(key="server:missing")) is None,
+                "get invented a value",
+            )
 
         self._run(scenario)
 
@@ -413,7 +439,10 @@ class ResultCacheStoreContract(_Contract, ABC):
         async def scenario(store: ResultCacheStore) -> None:
             await store.set(CacheSetRequest(key="server:key", value="value", ttl=0.05))
             await asyncio.sleep(0.2)
-            _check(await store.get("server:key") is None, "get returned an expired value")
+            _check(
+                await store.get(CacheKeyRequest(key="server:key")) is None,
+                "get returned an expired value",
+            )
 
         self._run(scenario)
 
@@ -423,10 +452,15 @@ class ResultCacheStoreContract(_Contract, ABC):
         async def scenario(store: ResultCacheStore) -> None:
             await store.set(CacheSetRequest(key="first:a", value=1, ttl=60.0))
             await store.set(CacheSetRequest(key="second:a", value=2, ttl=60.0))
-            await store.clear("first:")
-            _check(await store.get("first:a") is None, "clear(prefix) kept a key")
-            _check(await store.get("second:a") == 2, "clear(prefix) removed another key")
+            await store.clear(CacheClearRequest(prefix="first:"))
+            _check(
+                await store.get(CacheKeyRequest(key="first:a")) is None, "clear(prefix) kept a key"
+            )
+            _check(
+                await store.get(CacheKeyRequest(key="second:a")) == 2,
+                "clear(prefix) removed another key",
+            )
             await store.clear()
-            _check(await store.get("second:a") is None, "clear() kept a key")
+            _check(await store.get(CacheKeyRequest(key="second:a")) is None, "clear() kept a key")
 
         self._run(scenario)

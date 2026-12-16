@@ -6,4 +6,8 @@
 
 ::: mcp_capability_router.Embedder
 
+::: mcp_capability_router.EmbedDocumentsRequest
+
+::: mcp_capability_router.EmbedQueryRequest
+
 ::: mcp_capability_router.document_text

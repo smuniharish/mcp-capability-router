@@ -98,6 +98,7 @@ from mcp_capability_router import (
     RegisterServerRequest,
     ResiliencePolicy,
     RouteToolsRequest,
+    ToolCallRequest,
     RuntimeConfig,
 )
 
@@ -119,7 +120,7 @@ async def main() -> None:
             )
         )
         [tool] = await runtime.route_tools(RouteToolsRequest(query="forecast for Paris", limit=1))
-        result = await tool({"city": "Paris"})
+        result = await tool(ToolCallRequest(arguments={"city": "Paris"}))
         print(result.data)
 
 

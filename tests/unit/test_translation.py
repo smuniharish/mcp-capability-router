@@ -153,6 +153,11 @@ def test_reads_the_delay_that_a_server_asks_for() -> None:
     assert unavailable.retry_after is None
 
 
+@pytest.mark.parametrize("header", ["", "-1", "1.5", "²", "nan", "inf", "9" * 400])
+def test_invalid_retry_after_headers_are_ignored(header: str) -> None:
+    assert retry_after({"retry-after": header}) is None
+
+
 async def test_failed_http_replies_explain_generic_internal_errors() -> None:
     request = httpx2.Request("POST", "https://example.com/mcp")
 

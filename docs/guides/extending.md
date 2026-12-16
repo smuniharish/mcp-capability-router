@@ -21,6 +21,10 @@ A `CapabilityRegistry` implements `upsert_many`, `remove`, `remove_server`, `get
 and `list`. The default `get_many` calls `get` for each ID; override it with a
 batched query for database-backed stores. The default `close` is a no-op.
 
+Use `CapabilityBatchRequest` for upserts, `CapabilityRequest` for single-ID reads
+and removal, `ServerRequest` for whole-server removal, `CapabilityIdsRequest` for
+batch lookups, and `RegistryListRequest` for filtered listings.
+
 Store every field of `Tool`, `Resource`, and `Prompt`, including schemas, hints,
 dependencies, and metadata. Support concurrent reads and writes. Make `list`
 fast: it runs before retrieval. Close connections owned by your registry without
@@ -37,6 +41,8 @@ Subclass `CapabilityRetriever` and implement
 `async retrieve(request: CandidateRetrievalRequest)`. Return no more than `request.limit` records,
 best first, and only records from the supplied candidates. Candidates are already
 filtered by server, type, predicate, and health.
+If the retriever keeps an index, override `forget(request: CapabilityIdsRequest)`
+to reclaim the entries of removed capabilities.
 
 For hybrid ranking, use the built-in implementation: `LoomRetriever` fuses BM25 and
 dense rankings with RetrievalLoom. To rank with another embedding model or service,
@@ -45,6 +51,8 @@ subclass `Embedder` instead of `CapabilityRetriever`:
 ```python
 from mcp_capability_router import (
     Embedder,
+    EmbedDocumentsRequest,
+    EmbedQueryRequest,
     LoomRetriever,
     LoomRetrieverConfig,
     MCPRuntime,
@@ -53,11 +61,11 @@ from mcp_capability_router import (
 
 
 class ServiceEmbedder(Embedder):
-    async def embed_documents(self, texts):
-        return await embedding_service.embed(list(texts))
+    async def embed_documents(self, request: EmbedDocumentsRequest):
+        return await embedding_service.embed(list(request.texts))
 
-    async def embed_query(self, text):
-        [vector] = await embedding_service.embed([text])
+    async def embed_query(self, request: EmbedQueryRequest):
+        [vector] = await embedding_service.embed([request.text])
         return vector
 
 
@@ -74,6 +82,7 @@ Subclass `MCPAdapter`; see [Write a custom adapter](servers.md#write-a-custom-ad
 Pass the factory as `RegisterServerRequest.adapter_factory`. Factories take no
 arguments and may return an adapter directly or awaitably.
 `FastMCPAdapter` can be subclassed when only one transport behavior needs changing.
+Resource reads take `ResourceReadRequest(uri=...)`, including expanded templates.
 Raise the router's classified exceptions so retry and circuit policies work.
 
 ## Interceptors

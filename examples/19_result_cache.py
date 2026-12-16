@@ -5,6 +5,7 @@ import asyncio
 from fastmcp import FastMCP
 
 from mcp_capability_router import (
+    CacheInvalidationRequest,
     ExecuteRequest,
     InMemoryResultCacheStore,
     InMemoryResultCacheStoreConfig,
@@ -44,7 +45,7 @@ async def main() -> None:
         print(f"10 concurrent calls: {calls} server call, {len(store)} cached result")
         await runtime.execute(stock_a1)
         print(f"cached call: still {calls} server call")
-        await cache.invalidate("inventory")
+        await cache.invalidate(CacheInvalidationRequest(server_id="inventory"))
         await runtime.execute(stock_a1)
         print(f"after invalidation: {calls} server calls")
     await store.close()

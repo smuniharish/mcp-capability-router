@@ -26,6 +26,7 @@ type NonEmptyText = Annotated[str, Strict(), Field(min_length=1)]
 type Flag = Annotated[bool, Strict()]
 type PositiveInt = Annotated[int, Strict(), Field(gt=0)]
 type PositiveSeconds = Annotated[float, Strict(), Field(gt=0)]
+type NonNegativeSeconds = Annotated[float, Strict(), Field(ge=0)]
 
 
 class FrozenModel(BaseModel):
@@ -54,7 +55,10 @@ def instance_or_async_function(base: type, kind: str) -> AfterValidator:
     def check(value: Any) -> Any:
         if isinstance(value, base) or inspect.iscoroutinefunction(value):
             return value
-        msg = f"{kind} {value!r} must subclass {base.__name__} or be an async function"
+        msg = (
+            f"{kind} of type {type(value).__name__} must subclass {base.__name__} "
+            "or be an async function"
+        )
         raise ValueError(msg)
 
     return AfterValidator(check)

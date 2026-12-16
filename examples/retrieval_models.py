@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 from retrievalloom.contracts.component import ComponentInfo, make_info
 from retrievalloom.contracts.models import RerankerABC, RerankItem, RerankScore
 
-from mcp_capability_router import Embedder
+from mcp_capability_router import Embedder, EmbedDocumentsRequest, EmbedQueryRequest
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -61,11 +61,11 @@ class SentenceTransformerEmbedder(Embedder):
         vectors: Any = self.model.encode(texts, normalize_embeddings=True)
         return vectors.tolist()
 
-    async def embed_documents(self, texts: Sequence[str]) -> Sequence[Sequence[float]]:
-        return await asyncio.to_thread(self._encode, list(texts))
+    async def embed_documents(self, request: EmbedDocumentsRequest) -> Sequence[Sequence[float]]:
+        return await asyncio.to_thread(self._encode, list(request.texts))
 
-    async def embed_query(self, text: str) -> Sequence[float]:
-        [vector] = await asyncio.to_thread(self._encode, [text])
+    async def embed_query(self, request: EmbedQueryRequest) -> Sequence[float]:
+        [vector] = await asyncio.to_thread(self._encode, [request.text])
         return vector
 
 

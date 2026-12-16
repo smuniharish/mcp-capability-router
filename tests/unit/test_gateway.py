@@ -26,6 +26,7 @@ from mcp_capability_router import (
     MCPRuntime,
     RefreshPolicy,
     RegisterServerRequest,
+    ResourceReadRequest,
     RouterProvider,
     RouterSearchConfig,
     RouterSearchTransform,
@@ -240,10 +241,12 @@ class TestOtherAdapters:
 
     async def test_serves_resource_lists_of_any_contents(self) -> None:
         class Listing(FakeAdapter):
-            async def read_resource(self, uri: str) -> Any:
+            async def read_resource(self, request: ResourceReadRequest) -> Any:
                 return [
-                    types.TextResourceContents(uri=uri, text="text", mime_type="text/csv"),
-                    types.BlobResourceContents(uri=uri, blob=base64.b64encode(b"\x00").decode()),
+                    types.TextResourceContents(uri=request.uri, text="text", mime_type="text/csv"),
+                    types.BlobResourceContents(
+                        uri=request.uri, blob=base64.b64encode(b"\x00").decode()
+                    ),
                     "plain",
                 ]
 

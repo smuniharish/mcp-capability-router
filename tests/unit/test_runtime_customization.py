@@ -72,12 +72,13 @@ class TestStateStores:
     async def test_factories_create_one_store_per_server(self, asynchronous: bool) -> None:
         stores: dict[str, StateStore] = {}
 
-        def create(server_id: str) -> StateStore:
+        def create(request: ServerRequest) -> StateStore:
+            server_id = request.server_id
             stores[server_id] = InMemoryStateStore()
             return stores[server_id]
 
-        async def create_async(server_id: str) -> StateStore:
-            return create(server_id)
+        async def create_async(request: ServerRequest) -> StateStore:
+            return create(request)
 
         factory = create_async if asynchronous else create
         async with MCPRuntime(RuntimeConfig(state_store_factory=factory)) as runtime:
@@ -99,7 +100,7 @@ class TestStateStores:
             assert "erp" not in stores
 
     async def test_invalid_stores_are_rejected(self) -> None:
-        config = RuntimeConfig(state_store_factory=lambda server_id: object())
+        config = RuntimeConfig(state_store_factory=lambda request: object())
         async with MCPRuntime(config) as runtime:
             with pytest.raises(ConfigurationError, match="does not subclass"):
                 await runtime.register(

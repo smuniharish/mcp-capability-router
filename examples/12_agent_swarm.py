@@ -28,7 +28,7 @@ from mcp_capability_router.integrations.langchain import (
     CapabilityRoutingMiddleware,
 )
 
-QUESTION = "Look up Acme Corp, then refund 100 of invoice inv-1."
+QUESTION = "Search for the customer Acme Corp, then refund 100 of invoice inv-1."
 
 
 async def main(model: BaseChatModel) -> None:
@@ -47,7 +47,10 @@ async def main(model: BaseChatModel) -> None:
                     CapabilityRoutingConfig(runtime=runtime, server_id="crm")
                 )
             ],
-            system_prompt="You handle customer records. Hand billing work to billing.",
+            system_prompt=(
+                "You handle customer records. Look up the customer before "
+                "handing billing work to billing."
+            ),
             name="support",
         )
         billing = create_agent(

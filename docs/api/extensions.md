@@ -2,7 +2,13 @@
 
 ::: mcp_capability_router.ResultCacheStore
 
+::: mcp_capability_router.CacheKeyRequest
+
 ::: mcp_capability_router.CacheSetRequest
+
+::: mcp_capability_router.CacheClearRequest
+
+::: mcp_capability_router.CacheInvalidationRequest
 
 ::: mcp_capability_router.InMemoryResultCacheStore
 

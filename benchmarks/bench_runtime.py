@@ -21,6 +21,7 @@ from mcp_capability_router import (
     MCPRuntime,
     RefreshServersRequest,
     RegisterServerRequest,
+    ResourceReadRequest,
 )
 
 
@@ -55,8 +56,8 @@ class CatalogAdapter(MCPAdapter):
     async def call_tool(self, request: AdapterToolRequest) -> str:
         return request.name
 
-    async def read_resource(self, uri: str) -> str:
-        return uri
+    async def read_resource(self, request: ResourceReadRequest) -> str:
+        return request.uri
 
     async def get_prompt(self, request: AdapterPromptRequest) -> str:
         return request.name

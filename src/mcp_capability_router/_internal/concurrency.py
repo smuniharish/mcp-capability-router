@@ -15,6 +15,25 @@ def consume_outcome(task: asyncio.Task[Any]) -> None:
         task.exception()
 
 
+async def finish_before_cancelling(awaitable: Awaitable[None]) -> None:
+    """Let resource acquisition or cleanup finish before propagating cancellation."""
+    task = asyncio.ensure_future(awaitable)
+    cancellation: asyncio.CancelledError | None = None
+    while not task.done():
+        try:
+            await asyncio.wait((task,))
+        except asyncio.CancelledError as error:
+            cancellation = error
+    try:
+        task.result()
+    except Exception as error:
+        if cancellation is not None:
+            raise cancellation from error
+        raise
+    if cancellation is not None:
+        raise cancellation
+
+
 async def gather_or_cancel(*awaitables: Awaitable[Any]) -> list[Any]:
     """Await `awaitables` concurrently and return their results in order.
 

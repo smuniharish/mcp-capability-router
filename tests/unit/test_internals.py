@@ -21,6 +21,7 @@ from refresh_engine import (
 
 from mcp_capability_router import (
     Capability,
+    CapabilityRequest,
     ConfigurationError,
     DiscoveryError,
     InMemoryRegistry,
@@ -950,11 +951,11 @@ class TestSources:
                 request=request,
             )
         )
-        assert await registry.get("s:tool:a") is capability
+        assert await registry.get(CapabilityRequest(capability_id="s:tool:a")) is capability
         await operation(
             RefreshOperationContext(
                 resource=resource, snapshot=None, action=PlanAction.DELETE, request=request
             )
         )
-        assert await registry.get("s:tool:a") is None
+        assert await registry.get(CapabilityRequest(capability_id="s:tool:a")) is None
         assert forgotten == ["s:tool:a"]

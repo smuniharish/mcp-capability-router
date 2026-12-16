@@ -10,4 +10,6 @@
 
 ::: mcp_capability_router.RetryAfterWait
 
+::: mcp_capability_router.RetryAfterWaitConfig
+
 ::: mcp_capability_router.TRANSIENT_FAILURES

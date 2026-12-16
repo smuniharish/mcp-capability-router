@@ -14,6 +14,7 @@ from refresh_engine import (
 )
 
 from mcp_capability_router import (
+    CapabilityRequest,
     CapabilityType,
     MCPRuntime,
     RefreshPolicy,
@@ -63,7 +64,7 @@ async def test_interval_refreshes_until_close() -> None:
     )
     adapter.tools.append(mcp_tool("second"))
     await completions.wait_for(2)
-    assert await runtime.registry.get("s:tool:second") is not None
+    assert await runtime.registry.get(CapabilityRequest(capability_id="s:tool:second")) is not None
     await runtime.close()
     listings = adapter.calls.count(("list_tools", None))
     await asyncio.sleep(0.06)
@@ -103,7 +104,9 @@ async def test_queue_bursts_during_a_refresh_cause_one_more_refresh() -> None:
         async with asyncio.timeout(5):
             await events.join()
         assert adapter.calls.count(("list_tools", None)) == 2
-        assert await runtime.registry.get("s:tool:first") is not None
+        assert (
+            await runtime.registry.get(CapabilityRequest(capability_id="s:tool:first")) is not None
+        )
 
 
 async def test_async_iterable_bursts_during_a_refresh_cause_one_more_refresh() -> None:
@@ -336,7 +339,10 @@ class TestServerChanges:
             adapter.tools.append(mcp_tool("second"))
             adapter.announcements.put_nowait(CapabilityType.TOOL)
             await completions.wait_for(1)
-            assert await runtime.registry.get("s:tool:second") is not None
+            assert (
+                await runtime.registry.get(CapabilityRequest(capability_id="s:tool:second"))
+                is not None
+            )
             await runtime.unregister(ServerRequest(server_id="s"))
         assert adapter.closes == 1
         assert len(connections.adapters) == 1

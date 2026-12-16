@@ -9,6 +9,8 @@ from hypothesis import strategies as st
 from refresh_engine import RefreshMode
 
 from mcp_capability_router import (
+    CapabilityBatchRequest,
+    CapabilityRequest,
     InMemoryRegistry,
     MCPRuntime,
     RefreshServersRequest,
@@ -35,7 +37,9 @@ def test_refreshes_converge_the_registry_to_the_server(
         registry = InMemoryRegistry()
         # Entries left by an earlier process, for this server and for another one.
         await registry.upsert_many(
-            [*(tool("s", f"old_{name}") for name in stale), tool("other", "keep")]
+            CapabilityBatchRequest(
+                capabilities=[*(tool("s", f"old_{name}") for name in stale), tool("other", "keep")]
+            )
         )
         adapter = FakeAdapter()
         registration = RegisterServerRequest(server_id="s", adapter_factory=lambda: adapter)
@@ -52,6 +56,9 @@ def test_refreshes_converge_the_registry_to_the_server(
                 await runtime.refresh(RefreshServersRequest(server_ids=("s",), mode=mode))
                 stored = await registry.list(RegistryListRequest(server_id="s"))
                 assert {item.name: item.description for item in stored} == catalog
-                assert await registry.get("other:tool:keep") is not None
+                assert (
+                    await registry.get(CapabilityRequest(capability_id="other:tool:keep"))
+                    is not None
+                )
 
     asyncio.run(scenario())

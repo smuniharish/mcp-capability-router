@@ -29,6 +29,8 @@ from retrievalloom.index.vector import QdrantVectorStore
 
 from mcp_capability_router import (
     Embedder,
+    EmbedDocumentsRequest,
+    EmbedQueryRequest,
     LoomRetriever,
     LoomRetrieverConfig,
     MCPRuntime,
@@ -48,12 +50,12 @@ class CountingEmbedder(Embedder):
         self.embedder = embedder
         self.embedded = 0
 
-    async def embed_documents(self, texts: Sequence[str]) -> Sequence[Sequence[float]]:
-        self.embedded += len(texts)
-        return await self.embedder.embed_documents(texts)
+    async def embed_documents(self, request: EmbedDocumentsRequest) -> Sequence[Sequence[float]]:
+        self.embedded += len(request.texts)
+        return await self.embedder.embed_documents(request)
 
-    async def embed_query(self, text: str) -> Sequence[float]:
-        return await self.embedder.embed_query(text)
+    async def embed_query(self, request: EmbedQueryRequest) -> Sequence[float]:
+        return await self.embedder.embed_query(request)
 
 
 async def process(

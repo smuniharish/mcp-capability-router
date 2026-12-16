@@ -146,6 +146,7 @@ from mcp_capability_router import (
     AdapterToolRequest,
     MCPAdapter,
     RegisterServerRequest,
+    ResourceReadRequest,
 )
 
 
@@ -181,7 +182,7 @@ class CatalogAdapter(MCPAdapter):
     async def call_tool(self, request: AdapterToolRequest) -> Any:
         return {"sku": request.arguments["sku"], "in_stock": True}
 
-    async def read_resource(self, uri: str) -> Any:
+    async def read_resource(self, request: ResourceReadRequest) -> Any:
         raise NotImplementedError
 
     async def get_prompt(self, request: AdapterPromptRequest) -> Any:

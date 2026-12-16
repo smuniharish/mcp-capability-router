@@ -20,8 +20,11 @@ from pydantic import Field, ValidationError
 
 from mcp_capability_router import (
     CandidateRetrievalRequest,
+    CapabilityIdsRequest,
     CapabilityRetriever,
     ConfigurationError,
+    EmbedDocumentsRequest,
+    EmbedQueryRequest,
     ExecuteRequest,
     LoomRetriever,
     LoomRetrieverConfig,
@@ -506,8 +509,11 @@ class TestLangChainEmbedder:
         embeddings = DeterministicFakeEmbedding(size=4)
         embedder = LangChainEmbedder(embeddings)
         assert embedder.embeddings is embeddings
-        assert len(await embedder.embed_query("x")) == 4
-        assert [len(vector) for vector in await embedder.embed_documents(("a", "b"))] == [4, 4]
+        assert len(await embedder.embed_query(EmbedQueryRequest(text="x"))) == 4
+        assert [
+            len(vector)
+            for vector in await embedder.embed_documents(EmbedDocumentsRequest(texts=("a", "b")))
+        ] == [4, 4]
         with pytest.raises(ConfigurationError, match="does not subclass Embeddings"):
             LangChainEmbedder(object())  # type: ignore[arg-type]
 
@@ -651,8 +657,10 @@ class TestVectorStoreRetriever:
             CandidateRetrievalRequest(query="email", candidates=items, limit=1)
         )
         assert len(embeddings.documents) == 3
-        await retriever.forget(["s:tool:read_file", "missing:tool:x"])
-        await retriever.forget([])
+        await retriever.forget(
+            CapabilityIdsRequest(capability_ids=("s:tool:read_file", "missing:tool:x"))
+        )
+        await retriever.forget(CapabilityIdsRequest(capability_ids=()))
         assert "s:tool:read_file" not in retriever._texts
         assert await retriever.vector_store.aget_by_ids(["s:tool:read_file"]) == []
         await retriever.retrieve(CandidateRetrievalRequest(query="read", candidates=items, limit=1))

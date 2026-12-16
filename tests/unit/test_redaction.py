@@ -32,7 +32,7 @@ from mcp_capability_router import (
     ServerRequest,
 )
 from mcp_capability_router._internal.translation import redact_secrets, translate_error
-from tests.support import FakeAdapter, mcp_resource
+from tests.support import FakeAdapter, mcp_resource, mcp_template
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -229,6 +229,34 @@ class TestTelemetry:
         texts = _span_texts(exporter)
         assert any("https://files.example.com/report" in text for text in texts)
         assert_hidden(*texts)
+
+    async def test_resource_template_spans_hide_static_credentials(self) -> None:
+        exporter = InMemorySpanExporter()
+        provider = TracerProvider()
+        provider.add_span_processor(SimpleSpanProcessor(exporter))
+        template = f"https://admin:{PASSWORD}@files.example.com/report/{{name}}?token={TOKEN}"
+        adapter = FakeAdapter(templates=[mcp_template(template, "report")])
+        config = RuntimeConfig(telemetry=OpenTelemetryConfig(tracer_provider=provider))
+        async with MCPRuntime(config) as runtime:
+            await runtime.register(
+                RegisterServerRequest(
+                    server_id="crm",
+                    adapter_factory=lambda: adapter,
+                    refresh=RefreshPolicy(on_register=True),
+                )
+            )
+            await runtime.read_resource_template(
+                ResourceTemplateRequest(
+                    capability_id=f"crm:resource_template:{template}", arguments={"name": "a"}
+                )
+            )
+        [span] = [
+            span
+            for span in exporter.get_finished_spans()
+            if span.name.startswith("resources/read ")
+        ]
+        assert span.name == "resources/read https://files.example.com/report/{name}"
+        assert_hidden(*_span_texts(exporter))
 
 
 def _span_texts(exporter: InMemorySpanExporter) -> Iterable[str]:

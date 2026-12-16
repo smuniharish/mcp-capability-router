@@ -8,12 +8,18 @@ from typing import Annotated
 from refresh_engine import MetricsSink, StateStore
 
 from ._internal.model import FrozenModel, PositiveInt, instance_or_async_function
-from .contracts import CapabilityRegistry, CapabilityRetriever, Interceptor, InterceptorLike
+from .contracts import (
+    CapabilityRegistry,
+    CapabilityRetriever,
+    Interceptor,
+    InterceptorLike,
+    ServerRequest,
+)
 from .otel import OpenTelemetryConfig, TracingMode
 from .resilience import ResiliencePolicy
 
-type StateStoreFactory = Callable[[str], StateStore | Awaitable[StateStore]]
-"""Creates the refresh state store of a server from its ID; may be async."""
+type StateStoreFactory = Callable[[ServerRequest], StateStore | Awaitable[StateStore]]
+"""Creates the refresh state store of the requested server; may be async."""
 
 
 class RuntimeConfig(FrozenModel):
@@ -69,7 +75,7 @@ class RuntimeConfig(FrozenModel):
 
     state_store_factory: StateStoreFactory | None = None
     """Creates the refresh state store of each server registered without a
-    `RefreshPolicy.state_store`, called with the server ID at registration. It
+    `RefreshPolicy.state_store`, called with a `ServerRequest` at registration. It
     may be an async function. The state lives in memory when `None`."""
 
     tracing: TracingMode = "router"

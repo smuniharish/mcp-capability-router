@@ -27,6 +27,7 @@ from refresh_engine import (
     TriggerSource,
 )
 
+from ._internal.concurrency import finish_before_cancelling
 from ._internal.discovery import discover_capabilities
 from ._internal.ids import make_id
 from ._internal.metrics import ServerScopedSink
@@ -43,12 +44,15 @@ from .contracts import (
     AdapterPromptRequest,
     AdapterToolRequest,
     CandidateRetrievalRequest,
+    CapabilityBatchRequest,
+    CapabilityIdsRequest,
     CapabilityRegistry,
     CapabilityRetriever,
     MCPAdapter,
     Operation,
     OperationContext,
     RegistryListRequest,
+    ResourceReadRequest,
 )
 from .errors import (
     CapabilityNotFoundError,
@@ -467,7 +471,7 @@ class MCPRuntime:
         request = request if request is not None else RefreshServersRequest()
         self._ensure_open()
         if request.resource_ids:
-            names = sorted({capability_server_id(key) for key in request.resource_ids})
+            names = sorted({self._capability_server(key) for key in request.resource_ids})
             servers = {name: self._server(name) for name in names}
         elif request.server_ids is not None:
             servers = {name: self._server(name) for name in dict.fromkeys(request.server_ids)}
@@ -477,7 +481,7 @@ class MCPRuntime:
             name: RefreshRequest(
                 mode=request.refresh_mode,
                 resource_ids=frozenset(
-                    key for key in request.resource_ids if capability_server_id(key) == name
+                    key for key in request.resource_ids if self._capability_server(key) == name
                 ),
                 selector=request.selector,
                 trigger=TriggerSource.MANUAL,
@@ -587,7 +591,7 @@ class MCPRuntime:
             resource,
             Operation.READ_RESOURCE,
             None,
-            lambda adapter: adapter.read_resource(resource.uri),
+            lambda adapter: adapter.read_resource(ResourceReadRequest(uri=resource.uri)),
         )
 
     async def read_resource_template(self, request: ResourceTemplateRequest) -> Any:
@@ -613,7 +617,7 @@ class MCPRuntime:
             template,
             Operation.READ_RESOURCE,
             values,
-            lambda adapter: adapter.read_resource(uri),
+            lambda adapter: adapter.read_resource(ResourceReadRequest(uri=uri)),
         )
 
     async def get_prompt(self, request: PromptRequest) -> Any:
@@ -724,7 +728,7 @@ class MCPRuntime:
             make_id(candidate, CapabilityType.TOOL, tool_name)
             for candidate, tool_name in candidates
         ]
-        found = await self.registry.get_many(ids)
+        found = await self.registry.get_many(CapabilityIdsRequest(capability_ids=tuple(ids)))
         matches = [tool for key in ids if isinstance(tool := found.get(key), Tool) and allows(tool)]
         if len(matches) > 1:
             servers = ", ".join(sorted(match.server_id for match in matches))
@@ -803,7 +807,7 @@ class MCPRuntime:
 
     async def _resolve(self, capability_id: str) -> Capability:
         self._ensure_open()
-        capability = await self.registry.get(capability_id)
+        capability = await self.registry.get(CapabilityRequest(capability_id=capability_id))
         if capability is None:
             msg = f"no capability {capability_id!r}; refresh its server first"
             raise CapabilityNotFoundError(msg)
@@ -820,8 +824,9 @@ class MCPRuntime:
         `async with asyncio.timeout(10): await runtime.close()`: when the
         timeout cancels `close`, the adapters still in use start closing
         immediately, without being waited for, and the registry, the retriever,
-        and the circuit breakers are still released. Calling `close` again waits
-        for the adapters still closing; no adapter is closed twice.
+        and the circuit breakers are still released. Cancellation waits for that
+        final cleanup to finish. Calling `close` again waits for the adapters still
+        closing; no adapter is closed twice.
 
         Raises:
             ExceptionGroup: If closing some servers, the registry, or the retriever
@@ -843,17 +848,20 @@ class MCPRuntime:
             )
             errors.extend(outcome for outcome in outcomes if isinstance(outcome, BaseException))
         finally:
-            try:
-                for resource in (self.registry, self.retriever):
-                    try:
-                        await resource.close()
-                    except Exception as error:
-                        errors.append(error)
-            finally:
-                await self._pipeline.aclose()
+            await finish_before_cancelling(self._release_resources(errors))
         if errors:
             msg = "errors while closing the runtime"
             raise BaseExceptionGroup(msg, errors)
+
+    async def _release_resources(self, errors: list[BaseException]) -> None:
+        try:
+            for resource in (self.registry, self.retriever):
+                try:
+                    await resource.close()
+                except Exception as error:
+                    errors.append(error)
+        finally:
+            await self._pipeline.aclose()
 
     @staticmethod
     async def _settle(handles: list[ServerHandle]) -> None:
@@ -1102,12 +1110,12 @@ class MCPRuntime:
         factory = self._config.state_store_factory
         if factory is None:
             return None
-        store = factory(server_id)
+        store = factory(ServerRequest(server_id=server_id))
         if inspect.isawaitable(store):
             store = await store
         if not isinstance(store, StateStore):
             msg = (
-                f"state_store_factory returned {store!r} for server {server_id!r}, "
+                f"state_store_factory returned {type(store).__name__} for server {server_id!r}, "
                 "which does not subclass refresh_engine.StateStore"
             )
             raise ConfigurationError(msg)
@@ -1143,14 +1151,14 @@ class MCPRuntime:
         stored = await self.registry.list(RegistryListRequest(server_id=server_id))
         dropped = [c.capability_id for c in stored if c.capability_id not in ids]
         for capability_id in dropped:
-            await self.registry.remove(capability_id)
+            await self.registry.remove(CapabilityRequest(capability_id=capability_id))
         if dropped:
             await self._forget(dropped)
         if restore:
             known = {capability.capability_id for capability in stored}
             missing = [c for c in discovered if c.capability_id not in known]
             if missing:
-                await self.registry.upsert_many(missing)
+                await self.registry.upsert_many(CapabilityBatchRequest(capabilities=missing))
 
     async def _dispose(self, server_id: str, server: _Server, *, forget: bool) -> None:
         async with server.lock:
@@ -1167,11 +1175,15 @@ class MCPRuntime:
             try:
                 if forget:
                     stored = await self.registry.list(RegistryListRequest(server_id=server_id))
-                    await self.registry.remove_server(server_id)
+                    await self.registry.remove_server(ServerRequest(server_id=server_id))
                     await self._forget([c.capability_id for c in stored])
             finally:
                 # The entry reserved the ID until now; it cannot have been replaced.
                 del self._servers[server_id]
+
+    @staticmethod
+    def _capability_server(capability_id: str) -> str:
+        return capability_server_id(CapabilityRequest(capability_id=capability_id))
 
     async def _forget(self, capability_ids: Collection[str]) -> None:
         # Candidates come from the registry, so a stale index entry is never
@@ -1179,7 +1191,7 @@ class MCPRuntime:
         if not capability_ids:
             return
         try:
-            await self.retriever.forget(capability_ids)
+            await self.retriever.forget(CapabilityIdsRequest(capability_ids=tuple(capability_ids)))
         except Exception as error:
             logger.warning(
                 "The retriever failed to forget %d removed capabilities: %s",

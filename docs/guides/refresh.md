@@ -215,7 +215,7 @@ change a server's capabilities, schedule `RefreshMode.FULL` refreshes to restore
 
 Supply `RefreshPolicy(state_store=store)` to keep fingerprints across restarts, or
 `RuntimeConfig(state_store_factory=factory)` to create a store per server. The factory
-takes the server ID and returns a refresh-engine `StateStore`, directly or
+takes a `ServerRequest` and returns a refresh-engine `StateStore`, directly or
 awaitably. A policy's explicit store takes precedence over the factory.
 Partition state by server; do not share an unpartitioned store across unrelated
 registrations. Use a durable registry alongside durable state so unchanged

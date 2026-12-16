@@ -6,7 +6,13 @@
 
 ::: mcp_capability_router.AdapterPromptRequest
 
+::: mcp_capability_router.ResourceReadRequest
+
 ::: mcp_capability_router.CapabilityRegistry
+
+::: mcp_capability_router.CapabilityBatchRequest
+
+::: mcp_capability_router.CapabilityIdsRequest
 
 ::: mcp_capability_router.RegistryListRequest
 

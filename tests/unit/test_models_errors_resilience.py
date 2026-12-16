@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 from dataclasses import FrozenInstanceError
 
 import pytest
@@ -9,11 +10,13 @@ from purgatory import AsyncCircuitBreakerFactory
 from pydantic import ValidationError
 from refresh_engine import RefreshIssue, RefreshPhase, RefreshRequest, RefreshResult, RefreshStatus
 from tenacity import AsyncRetrying, RetryCallState, stop_after_attempt, wait_fixed
+from tenacity.wait import wait_base
 
 from mcp_capability_router import (
     AuthenticationError,
     AuthorizationError,
     CapabilityNotFoundError,
+    CapabilityRequest,
     CapabilityType,
     CapabilityTypeError,
     ConfigurationError,
@@ -33,6 +36,7 @@ from mcp_capability_router import (
     ResourceReadError,
     RetrieveRequest,
     RetryAfterWait,
+    RetryAfterWaitConfig,
     RuntimeClosedError,
     ServerConnectionError,
     ServerError,
@@ -81,13 +85,12 @@ class TestModels:
             ("fs:tool:read", "fs"),
             ("fs:resource:file:///a.txt", "fs"),
             ("fs", "fs"),
-            ("", ""),
         ],
     )
     def test_capability_server_id_is_the_first_part(
         self, capability_id: str, server_id: str
     ) -> None:
-        assert capability_server_id(capability_id) == server_id
+        assert capability_server_id(CapabilityRequest(capability_id=capability_id)) == server_id
 
     def test_subclasses_set_their_type(self) -> None:
         tool = Tool(capability_id="s:tool:t", server_id="s", name="t")
@@ -247,7 +250,7 @@ class TestFailureClassification:
         assert is_retryable(error) is True
 
     def test_waits_as_long_as_the_server_asks(self) -> None:
-        wait = RetryAfterWait(wait_fixed(1.5), max_delay=10)
+        wait = RetryAfterWait(RetryAfterWaitConfig(fallback=wait_fixed(1.5), max_delay=10))
 
         def after(error: BaseException | None) -> RetryCallState:
             state = RetryCallState(AsyncRetrying(), None, (), {})
@@ -260,6 +263,52 @@ class TestFailureClassification:
         assert wait(after(ServerUnavailableError())) == 1.5
         assert wait(after(TimeoutError())) == 1.5
         assert wait(after(None)) == 1.5
+
+    @pytest.mark.parametrize("delay", [-1, math.nan, math.inf, -math.inf, True])
+    def test_rejects_invalid_max_delay(self, delay: float) -> None:
+        with pytest.raises(ValidationError, match="max_delay"):
+            RetryAfterWaitConfig(fallback=wait_fixed(1), max_delay=delay)
+
+    def test_requires_a_tenacity_fallback(self) -> None:
+        with pytest.raises(ValidationError, match="fallback"):
+            RetryAfterWaitConfig(fallback=1)  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize("delay", [-1, math.nan, math.inf, -math.inf, True, 10**400])
+    def test_rejects_invalid_fallback_delay(self, delay: float) -> None:
+        class InvalidWait(wait_base):
+            def __call__(self, retry_state: RetryCallState) -> float:
+                del retry_state
+                return delay
+
+        wait = RetryAfterWait(RetryAfterWaitConfig(fallback=InvalidWait()))
+        with pytest.raises(ValueError, match="fallback must return a finite, non-negative number"):
+            wait(RetryCallState(AsyncRetrying(), None, (), {}))
+
+    @pytest.mark.parametrize(
+        ("header", "fallback", "ceiling", "expected"),
+        [
+            (0, 10, 5, 0),
+            (5, 10, 5, 5),
+            (7, 10, 0, 0),
+            (None, 10, 0, 0),
+            (None, 10, 5, 5),
+            (None, 0, 5, 0),
+            (math.nan, 2, 5, 2),
+            (math.inf, 2, 5, 2),
+            (-1, 2, 5, 2),
+            (True, 2, 5, 2),
+        ],
+    )
+    def test_bounds_server_and_fallback_delays(
+        self, header: float | None, fallback: float, ceiling: float, expected: float
+    ) -> None:
+        state = RetryCallState(AsyncRetrying(), None, (), {})
+        error = RateLimitError(retry_after=header)
+        state.set_exception((type(error), error, None))
+        wait = RetryAfterWait(
+            RetryAfterWaitConfig(fallback=wait_fixed(fallback), max_delay=ceiling)
+        )
+        assert wait(state) == expected
 
 
 class TestResiliencePolicy:

@@ -18,6 +18,7 @@ async def verify() -> dict[str, object]:
         ResiliencePolicy,
         RouteToolsRequest,
         RuntimeConfig,
+        ToolCallRequest,
     )
 
     server = FastMCP("setup")
@@ -35,7 +36,7 @@ async def verify() -> dict[str, object]:
             )
         )
         [tool] = await runtime.route_tools(RouteToolsRequest(query="echo text", limit=1))
-        result = await tool({"text": "ready"})
+        result = await tool(ToolCallRequest(arguments={"text": "ready"}))
         if result.data != "ready":
             msg = f"unexpected tool result: {result!r}"
             raise RuntimeError(msg)

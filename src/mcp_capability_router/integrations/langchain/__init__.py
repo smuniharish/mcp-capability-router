@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import heapq
-from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Self, cast
 
 try:
@@ -57,10 +57,11 @@ from mcp.types import (
 from pydantic import InstanceOf, model_validator
 
 from ..._internal.model import Flag, FrozenModel, PositiveInt, ServerId
-from ...contracts import CandidateRetrievalRequest, CapabilityRetriever
+from ...contracts import CandidateRetrievalRequest, CapabilityIdsRequest, CapabilityRetriever
 from ...errors import ConfigurationError, InvalidRequestError, MCPCapabilityRouterError
 from ...inputs import ResolveToolRequest, RouteToolsRequest, ToolFilter
-from ...retrieval import Embedder, document_text
+from ...inputs import ToolCallRequest as RoutedToolCallRequest
+from ...retrieval import Embedder, EmbedDocumentsRequest, EmbedQueryRequest, document_text
 from ...runtime import MCPRuntime
 from ...tools import RoutedTool
 
@@ -158,7 +159,7 @@ def to_langchain_tool(tool: RoutedTool) -> StructuredTool:
 
     async def call(arguments: dict[str, Any]) -> tuple[Any, Any]:
         try:
-            result = await tool(arguments)
+            result = await tool(RoutedToolCallRequest(arguments=arguments))
         except (MCPCapabilityRouterError, TimeoutError) as error:
             raise ToolException(_describe(error)) from error
         return _content_and_artifact(result)
@@ -383,13 +384,13 @@ class LangChainEmbedder(Embedder):
         """The wrapped LangChain embeddings."""
         return self._embeddings
 
-    async def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
+    async def embed_documents(self, request: EmbedDocumentsRequest) -> list[list[float]]:
         """Embed `texts` with `aembed_documents`."""
-        return await self._embeddings.aembed_documents(list(texts))
+        return await self._embeddings.aembed_documents(list(request.texts))
 
-    async def embed_query(self, text: str) -> list[float]:
+    async def embed_query(self, request: EmbedQueryRequest) -> list[float]:
         """Embed `text` with `aembed_query`."""
-        return await self._embeddings.aembed_query(text)
+        return await self._embeddings.aembed_query(request.text)
 
 
 def _capability_id(document: Document) -> str:
@@ -494,10 +495,10 @@ class VectorStoreRetriever(CapabilityRetriever):
         ranked = (by_id.get(_capability_id(document)) for document in documents)
         return [capability for capability in ranked if capability is not None][:limit]
 
-    async def forget(self, capability_ids: Collection[str]) -> None:
+    async def forget(self, request: CapabilityIdsRequest) -> None:
         """Delete the vectors of removed capabilities from the store."""
         async with self._lock:
-            known = [key for key in capability_ids if key in self._texts]
+            known = list(dict.fromkeys(key for key in request.capability_ids if key in self._texts))
             if known:
                 await self._store.adelete(known)
                 self._drop(known)

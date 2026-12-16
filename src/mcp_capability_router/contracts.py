@@ -13,8 +13,6 @@ from collections.abc import (
     AsyncGenerator,
     Awaitable,
     Callable,
-    Collection,
-    Iterable,
     Mapping,
     Sequence,
 )
@@ -22,11 +20,12 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
-from pydantic import InstanceOf
+from pydantic import Field, InstanceOf
 
 from ._internal.concurrency import gather_or_cancel
 from ._internal.model import (
     FieldValidator,
+    FrozenModel,
     NonEmptyText,
     PositiveInt,
     ServerId,
@@ -119,6 +118,42 @@ class AdapterPromptRequest:
         _ADAPTER_PROMPT_REQUEST(self)
 
 
+class ResourceReadRequest(FrozenModel):
+    """Names an adapter resource. The URI may contain credentials."""
+
+    uri: NonEmptyText = Field(repr=False)
+
+
+class CapabilityRequest(FrozenModel):
+    """Names a capability, as in `docs:tool:search`."""
+
+    capability_id: NonEmptyText = Field(repr=False)
+
+
+class ServerRequest(FrozenModel):
+    """Names a registered server."""
+
+    server_id: ServerId
+
+
+class CapabilityIdsRequest(FrozenModel):
+    """Names a batch of capability IDs; the batch may be empty."""
+
+    capability_ids: tuple[NonEmptyText, ...] = Field(repr=False)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CapabilityBatchRequest:
+    """Supplies a batch of capabilities to insert or replace."""
+
+    capabilities: Sequence[Capability] = field(repr=False)
+
+    def __post_init__(self) -> None:
+        """Validate and snapshot the batch."""
+        _CAPABILITY_BATCH_REQUEST(self)
+        object.__setattr__(self, "capabilities", tuple(self.capabilities))
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class RegistryListRequest:
     """Selects registry entries by server, capability type, or both."""
@@ -205,8 +240,8 @@ class MCPAdapter(ABC):
         """Call the requested tool and return its result."""
 
     @abstractmethod
-    async def read_resource(self, uri: str) -> Any:
-        """Read the resource at `uri` and return its contents."""
+    async def read_resource(self, request: ResourceReadRequest) -> Any:
+        """Read the requested resource and return its contents."""
 
     @abstractmethod
     async def get_prompt(self, request: AdapterPromptRequest) -> Any:
@@ -226,30 +261,32 @@ class CapabilityRegistry(ABC):
     """
 
     @abstractmethod
-    async def upsert_many(self, capabilities: Iterable[Capability]) -> None:
-        """Insert or replace `capabilities`, keyed by `capability_id`."""
+    async def upsert_many(self, request: CapabilityBatchRequest) -> None:
+        """Insert or replace the requested capabilities, keyed by `capability_id`."""
 
     @abstractmethod
-    async def remove(self, capability_id: str) -> None:
+    async def remove(self, request: CapabilityRequest) -> None:
         """Remove one capability; do nothing if it is not stored."""
 
     @abstractmethod
-    async def remove_server(self, server_id: str) -> None:
-        """Remove every capability of the server `server_id`."""
+    async def remove_server(self, request: ServerRequest) -> None:
+        """Remove every capability of the requested server."""
 
     @abstractmethod
-    async def get(self, capability_id: str) -> Capability | None:
-        """Return the capability `capability_id`, or `None` if it is not stored."""
+    async def get(self, request: CapabilityRequest) -> Capability | None:
+        """Return the requested capability, or `None` if it is not stored."""
 
-    async def get_many(self, capability_ids: Iterable[str]) -> dict[str, Capability]:
-        """Return the stored capabilities among `capability_ids`, by ID.
+    async def get_many(self, request: CapabilityIdsRequest) -> dict[str, Capability]:
+        """Return the requested capabilities that are stored, by ID.
 
         IDs that are not stored are absent from the result. The default
         implementation calls `get` concurrently for each distinct ID; override it
         to fetch every capability in one round trip.
         """
-        ids = list(dict.fromkeys(capability_ids))
-        found = await gather_or_cancel(*(self.get(capability_id) for capability_id in ids))
+        ids = list(dict.fromkeys(request.capability_ids))
+        found = await gather_or_cancel(
+            *(self.get(CapabilityRequest(capability_id=capability_id)) for capability_id in ids)
+        )
         return {
             capability_id: capability
             for capability_id, capability in zip(ids, found, strict=True)
@@ -280,7 +317,7 @@ class CapabilityRetriever(ABC):
     async def retrieve(self, request: CandidateRetrievalRequest) -> list[Capability]:
         """Return at most `limit` of `candidates`, best match first."""
 
-    async def forget(self, capability_ids: Collection[str]) -> None:  # noqa: B027
+    async def forget(self, request: CapabilityIdsRequest) -> None:  # noqa: B027
         """Drop the indexed data of capabilities removed from the registry.
 
         The runtime calls it after the registry removes capabilities. Candidates
@@ -368,6 +405,12 @@ def _candidate_retrieval_fields() -> dict[str, Any]:
     return {"query": Text, "candidates": sequence_of(Capability), "limit": PositiveInt}
 
 
+def _capability_batch_fields() -> dict[str, Any]:
+    from .models import Capability
+
+    return {"capabilities": sequence_of(Capability)}
+
+
 def _interceptor_fields() -> dict[str, Any]:
     return {"context": InstanceOf[OperationContext], "call_next": Callable[[], Any]}
 
@@ -385,4 +428,5 @@ _REGISTRY_LIST_REQUEST = FieldValidator("RegistryListRequest", _registry_list_fi
 _CANDIDATE_RETRIEVAL_REQUEST = FieldValidator(
     "CandidateRetrievalRequest", _candidate_retrieval_fields
 )
+_CAPABILITY_BATCH_REQUEST = FieldValidator("CapabilityBatchRequest", _capability_batch_fields)
 _INTERCEPTOR_REQUEST = FieldValidator("InterceptorRequest", _interceptor_fields)

@@ -17,6 +17,7 @@ from mcp_capability_router import (
     RefreshPolicy,
     RegisterServerRequest,
     RouteToolsRequest,
+    ToolCallRequest,
 )
 
 
@@ -47,7 +48,7 @@ async def runtime():
 async def test_routes_invoice_requests(runtime: MCPRuntime) -> None:
     [tool] = await runtime.route_tools(RouteToolsRequest(query="invoices of a customer", limit=1))
     assert tool.capability_id == "billing:tool:list_invoices"
-    result = await tool({"customer_id": "c-100"})
+    result = await tool(ToolCallRequest(arguments={"customer_id": "c-100"}))
     assert result.data == ["inv-1"]
 ```
 

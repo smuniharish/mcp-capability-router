@@ -128,6 +128,8 @@ Give the retriever an `Embedder` to combine keyword and semantic ranking:
 ```python
 from mcp_capability_router import (
     Embedder,
+    EmbedDocumentsRequest,
+    EmbedQueryRequest,
     LoomRetriever,
     LoomRetrieverConfig,
     MCPRuntime,
@@ -136,11 +138,11 @@ from mcp_capability_router import (
 
 
 class ServiceEmbedder(Embedder):
-    async def embed_documents(self, texts):
-        return await embedding_service.embed(list(texts))
+    async def embed_documents(self, request: EmbedDocumentsRequest):
+        return await embedding_service.embed(list(request.texts))
 
-    async def embed_query(self, text):
-        [vector] = await embedding_service.embed([text])
+    async def embed_query(self, request: EmbedQueryRequest):
+        [vector] = await embedding_service.embed([request.text])
         return vector
 
 

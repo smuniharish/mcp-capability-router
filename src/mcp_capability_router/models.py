@@ -5,7 +5,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .contracts import CapabilityRequest
 
 
 class CapabilityType(StrEnum):
@@ -44,9 +47,9 @@ class HealthState(StrEnum):
     """The circuit is open and operations are rejected without calling the server."""
 
 
-def capability_server_id(capability_id: str) -> str:
+def capability_server_id(request: CapabilityRequest) -> str:
     """Return the ID of the server of a capability: the part of its ID before the first `:`."""
-    return capability_id.split(":", 1)[0]
+    return request.capability_id.split(":", 1)[0]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

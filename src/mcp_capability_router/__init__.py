@@ -17,7 +17,10 @@ from .contracts import (
     AdapterToolRequest,
     CallNext,
     CandidateRetrievalRequest,
+    CapabilityBatchRequest,
+    CapabilityIdsRequest,
     CapabilityRegistry,
+    CapabilityRequest,
     CapabilityRetriever,
     Interceptor,
     InterceptorFunction,
@@ -27,6 +30,8 @@ from .contracts import (
     Operation,
     OperationContext,
     RegistryListRequest,
+    ResourceReadRequest,
+    ServerRequest,
 )
 from .errors import (
     AuthenticationError,
@@ -60,7 +65,6 @@ from .gateway import (
 )
 from .inputs import (
     CapabilityFilter,
-    CapabilityRequest,
     ExecuteRequest,
     PromptRequest,
     RefreshServersRequest,
@@ -69,11 +73,14 @@ from .inputs import (
     ResourceTemplateRequest,
     RetrieveRequest,
     RouteToolsRequest,
-    ServerRequest,
+    ToolCallRequest,
     ToolFilter,
     ToolRequest,
 )
 from .interceptors import (
+    CacheClearRequest,
+    CacheInvalidationRequest,
+    CacheKeyRequest,
     CacheSetRequest,
     InMemoryResultCacheStore,
     InMemoryResultCacheStoreConfig,
@@ -101,10 +108,18 @@ from .resilience import (
     FailureCategory,
     ResiliencePolicy,
     RetryAfterWait,
+    RetryAfterWaitConfig,
     categorize_failure,
     is_retryable,
 )
-from .retrieval import Embedder, LoomRetriever, LoomRetrieverConfig, document_text
+from .retrieval import (
+    Embedder,
+    EmbedDocumentsRequest,
+    EmbedQueryRequest,
+    LoomRetriever,
+    LoomRetrieverConfig,
+    document_text,
+)
 from .runtime import MCPRuntime
 from .tools import RoutedTool, RoutedToolConfig
 
@@ -119,11 +134,16 @@ __all__ = [
     "AdapterToolRequest",
     "AuthenticationError",
     "AuthorizationError",
+    "CacheClearRequest",
+    "CacheInvalidationRequest",
+    "CacheKeyRequest",
     "CacheSetRequest",
     "CallNext",
     "CandidateRetrievalRequest",
     "Capability",
+    "CapabilityBatchRequest",
     "CapabilityFilter",
+    "CapabilityIdsRequest",
     "CapabilityNotFoundError",
     "CapabilityRegistry",
     "CapabilityRequest",
@@ -133,6 +153,8 @@ __all__ = [
     "CircuitOpenError",
     "ConfigurationError",
     "DiscoveryError",
+    "EmbedDocumentsRequest",
+    "EmbedQueryRequest",
     "Embedder",
     "ExecuteRequest",
     "FailureCategory",
@@ -175,11 +197,13 @@ __all__ = [
     "ResolveToolRequest",
     "Resource",
     "ResourceReadError",
+    "ResourceReadRequest",
     "ResourceTemplate",
     "ResourceTemplateRequest",
     "ResultCacheStore",
     "RetrieveRequest",
     "RetryAfterWait",
+    "RetryAfterWaitConfig",
     "RouteToolsRequest",
     "RoutedTool",
     "RoutedToolConfig",
@@ -195,6 +219,7 @@ __all__ = [
     "ServerUnavailableError",
     "StateStoreFactory",
     "Tool",
+    "ToolCallRequest",
     "ToolExecutionError",
     "ToolFilter",
     "ToolRequest",

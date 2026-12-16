@@ -8,7 +8,7 @@ The core needs no agent framework. Pick the narrowest integration that fits.
 tools = await runtime.route_tools(RouteToolsRequest(query=request, limit=5))
 for tool in tools:
     tool.name, tool.description, tool.input_schema  # what a model needs
-result = await tool(arguments)  # runs through the runtime; a CallToolResult
+result = await tool(ToolCallRequest(arguments=arguments))  # a CallToolResult
 ```
 
 - Names are `<server_id>_<tool>`; with `server_id="billing"`, the plain MCP names.

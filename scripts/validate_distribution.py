@@ -55,6 +55,7 @@ from fastmcp import FastMCP
 
 import mcp_capability_router
 from mcp_capability_router import (
+    ToolCallRequest,
     MCPRuntime,
     RefreshPolicy,
     RegisterServerRequest,
@@ -84,7 +85,7 @@ async def main() -> None:
         [tool] = await runtime.route_tools(
             RouteToolsRequest(query="echo the text", limit=1)
         )
-        result = await tool({"text": "ok"})
+        result = await tool(ToolCallRequest(arguments={"text": "ok"}))
     assert tool.capability_id == "smoke:tool:echo", tool
     assert result.data == "ok", result
     assert "langchain_core" not in sys.modules, "the core imported LangChain"

@@ -28,6 +28,7 @@ from mcp_capability_router import (
     MCPRuntime,
     ResolveToolRequest,
     RouteToolsRequest,
+    ToolCallRequest,
 )
 
 openai = AsyncOpenAI()
@@ -59,7 +60,7 @@ async def answer(runtime: MCPRuntime, question: str) -> str | None:
             if tool is None:
                 content = f"Unknown tool: {call.function.name}"
             else:
-                result = await tool(json.loads(call.function.arguments))
+                result = await tool(ToolCallRequest(arguments=json.loads(call.function.arguments)))
                 content = json.dumps(result.structured_content)
         except MCPCapabilityRouterError as error:
             content = f"{type(error).__name__}: {error}"

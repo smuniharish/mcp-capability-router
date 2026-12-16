@@ -28,6 +28,8 @@ from redis.asyncio import Redis
 
 from mcp_capability_router import (
     AdapterToolRequest,
+    CacheClearRequest,
+    CacheKeyRequest,
     CacheSetRequest,
     CircuitOpenError,
     ExecuteRequest,
@@ -56,8 +58,8 @@ class RedisResultCacheStore(ResultCacheStore):
         self._client = client
         self._namespace = namespace
 
-    async def get(self, key: str) -> Any | None:
-        document = await self._client.get(self._namespace + key)
+    async def get(self, request: CacheKeyRequest) -> Any | None:
+        document = await self._client.get(self._namespace + request.key)
         return None if document is None else RESULTS.validate_json(document)
 
     async def set(self, request: CacheSetRequest) -> None:
@@ -69,7 +71,8 @@ class RedisResultCacheStore(ResultCacheStore):
             self._namespace + key, RESULTS.dump_json(value), px=max(1, round(ttl * 1000))
         )
 
-    async def clear(self, prefix: str = "") -> None:
+    async def clear(self, request: CacheClearRequest | None = None) -> None:
+        prefix = request.prefix if request is not None else ""
         keys = [key async for key in self._client.scan_iter(match=f"{self._namespace}{prefix}*")]
         if keys:
             await self._client.delete(*keys)

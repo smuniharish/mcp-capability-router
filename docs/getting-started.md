@@ -107,6 +107,7 @@ from mcp_capability_router import (
     RegisterServerRequest,
     RetrieveRequest,
     RouteToolsRequest,
+    ToolCallRequest,
 )
 
 support = FastMCP("support")
@@ -144,7 +145,7 @@ async def main() -> None:
         [tool] = await runtime.route_tools(
             RouteToolsRequest(query="search tickets about the VPN", limit=1)
         )
-        result = await tool({"text": "vpn"})
+        result = await tool(ToolCallRequest(arguments={"text": "vpn"}))
         print(f"{tool.name}: {result.data}")
 
         [runbook] = await runtime.retrieve(

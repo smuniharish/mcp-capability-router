@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from fastmcp.client.client import CallToolResult
+from pydantic import Field
 
 from ._internal.model import (
     FieldValidator,
@@ -21,9 +22,29 @@ from ._internal.model import (
     NonEmptyText,
     PositiveInt,
     PositiveSeconds,
+    ServerId,
+    Text,
 )
 from .contracts import Interceptor, InterceptorRequest, Operation, OperationContext
 from .models import Tool
+
+
+class CacheKeyRequest(FrozenModel):
+    """Names a cached result without exposing its key in the repr."""
+
+    key: NonEmptyText = Field(repr=False)
+
+
+class CacheClearRequest(FrozenModel):
+    """Selects cached results by key prefix; an empty prefix selects all."""
+
+    prefix: Text = Field(default="", repr=False)
+
+
+class CacheInvalidationRequest(FrozenModel):
+    """Invalidates the results of one server, or all servers by default."""
+
+    server_id: ServerId | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -75,16 +96,16 @@ class ResultCacheStore(ABC):
     """
 
     @abstractmethod
-    async def get(self, key: str) -> Any | None:
-        """Return the unexpired result stored under `key`, or `None`."""
+    async def get(self, request: CacheKeyRequest) -> Any | None:
+        """Return the unexpired result stored under the requested key, or `None`."""
 
     @abstractmethod
     async def set(self, request: CacheSetRequest) -> None:
         """Store the requested value for its time to live."""
 
     @abstractmethod
-    async def clear(self, prefix: str = "") -> None:
-        """Remove every result whose key starts with `prefix`."""
+    async def clear(self, request: CacheClearRequest | None = None) -> None:
+        """Remove results whose keys start with the prefix; all when omitted."""
 
     async def close(self) -> None:  # noqa: B027
         """Release the resources of the store; does nothing by default."""
@@ -103,8 +124,9 @@ class InMemoryResultCacheStore(ResultCacheStore):
         """Return the number of stored results, including expired ones."""
         return len(self._entries)
 
-    async def get(self, key: str) -> Any | None:
-        """Return the unexpired result stored under `key`, or `None`."""
+    async def get(self, request: CacheKeyRequest) -> Any | None:
+        """Return the unexpired result stored under the requested key, or `None`."""
+        key = request.key
         entry = self._entries.get(key)
         if entry is None:
             return None
@@ -123,8 +145,9 @@ class InMemoryResultCacheStore(ResultCacheStore):
         while len(self._entries) > self._max_entries:
             self._entries.popitem(last=False)
 
-    async def clear(self, prefix: str = "") -> None:
-        """Remove every result whose key starts with `prefix`."""
+    async def clear(self, request: CacheClearRequest | None = None) -> None:
+        """Remove results whose keys start with the prefix; all when omitted."""
+        prefix = request.prefix if request is not None else ""
         if not prefix:
             self._entries.clear()
             return
@@ -246,9 +269,12 @@ class ToolResultCache(Interceptor):
         """The store that keeps the cached results."""
         return self._store
 
-    async def invalidate(self, server_id: str | None = None) -> None:
+    async def invalidate(self, request: CacheInvalidationRequest | None = None) -> None:
         """Drop the cached results of one server, or of every server."""
-        await self._store.clear(f"{server_id}:" if server_id is not None else "")
+        server_id = request.server_id if request is not None else None
+        await self._store.clear(
+            CacheClearRequest(prefix=f"{server_id}:" if server_id is not None else "")
+        )
 
     async def __call__(self, request: InterceptorRequest, /) -> Any:
         """Return the cached result of the call, or make the call and cache it."""
@@ -256,7 +282,7 @@ class ToolResultCache(Interceptor):
         key = self._key(context)
         if key is None:
             return await call_next()
-        cached = await self._store.get(key)
+        cached = await self._store.get(CacheKeyRequest(key=key))
         if cached is not None:
             return _fresh(cached)
         pending = self._pending.get(key)

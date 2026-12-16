@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import InstanceOf
 
 from ._internal.model import FieldValidator, NonEmptyText
-from .inputs import ExecuteRequest
+from .inputs import ExecuteRequest, ToolCallRequest
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -63,7 +63,7 @@ class RoutedTool:
         ```python
         for tool in await runtime.route_tools(RouteToolsRequest(query="read a file")):
             print(tool.name, tool.input_schema)
-        result = await tool({"path": "README.md"})
+        result = await tool(ToolCallRequest(arguments={"path": "README.md"}))
         ```
     """
 
@@ -106,7 +106,7 @@ class RoutedTool:
         """The JSON schema of the structured result, if the server declares one."""
         return self.capability.output_schema
 
-    async def __call__(self, arguments: Mapping[str, Any] | None = None) -> Any:
+    async def __call__(self, request: ToolCallRequest | None = None) -> Any:
         """Call the tool through the runtime and return its result.
 
         Returns:
@@ -121,5 +121,8 @@ class RoutedTool:
             RuntimeClosedError: If the runtime is closed.
         """
         return await self.runtime.execute(
-            ExecuteRequest(capability_id=self.capability_id, arguments=arguments or {})
+            ExecuteRequest(
+                capability_id=self.capability_id,
+                arguments=request.arguments if request is not None else {},
+            )
         )

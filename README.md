@@ -97,6 +97,7 @@ from mcp_capability_router import (
     RefreshPolicy,
     RegisterServerRequest,
     RouteToolsRequest,
+    ToolCallRequest,
 )
 
 weather = FastMCP("weather")
@@ -126,7 +127,7 @@ async def main() -> None:
         )
         print(tool.capability_id)
 
-        result = await tool({"city": "Paris"})
+        result = await tool(ToolCallRequest(arguments={"city": "Paris"}))
         print(result.data)
 
 

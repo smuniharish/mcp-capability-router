@@ -9,7 +9,9 @@ import pytest
 from mcp_capability_router import (
     CandidateRetrievalRequest,
     Capability,
+    CapabilityBatchRequest,
     CapabilityRegistry,
+    CapabilityRequest,
     CapabilityRetriever,
     InMemoryRegistry,
     InMemoryResultCacheStore,
@@ -17,6 +19,7 @@ from mcp_capability_router import (
     MCPAdapter,
     RegistryListRequest,
     ResultCacheStore,
+    ServerRequest,
 )
 from mcp_capability_router.testing import (
     CapabilityRegistryContract,
@@ -28,7 +31,7 @@ from mcp_capability_router.testing import (
 from tests.support import FakeAdapter, mcp_prompt, mcp_resource, mcp_template, mcp_tool
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Sequence
 
 
 class MinimalRegistry(CapabilityRegistry):
@@ -37,17 +40,17 @@ class MinimalRegistry(CapabilityRegistry):
     def __init__(self) -> None:
         self.items: dict[str, Capability] = {}
 
-    async def upsert_many(self, capabilities: Iterable[Capability]) -> None:
-        self.items.update((c.capability_id, c) for c in capabilities)
+    async def upsert_many(self, request: CapabilityBatchRequest) -> None:
+        self.items.update((c.capability_id, c) for c in request.capabilities)
 
-    async def remove(self, capability_id: str) -> None:
-        self.items.pop(capability_id, None)
+    async def remove(self, request: CapabilityRequest) -> None:
+        self.items.pop(request.capability_id, None)
 
-    async def remove_server(self, server_id: str) -> None:
-        self.items = {k: c for k, c in self.items.items() if c.server_id != server_id}
+    async def remove_server(self, request: ServerRequest) -> None:
+        self.items = {k: c for k, c in self.items.items() if c.server_id != request.server_id}
 
-    async def get(self, capability_id: str) -> Capability | None:
-        return self.items.get(capability_id)
+    async def get(self, request: CapabilityRequest) -> Capability | None:
+        return self.items.get(request.capability_id)
 
     async def list(self, request: RegistryListRequest | None = None) -> Sequence[Capability]:
         request = request if request is not None else RegistryListRequest()
@@ -105,7 +108,7 @@ def test_adapter_contract_rejects_non_adapters() -> None:
 
 
 class ForgetfulRegistry(MinimalRegistry):
-    async def get(self, capability_id: str) -> Capability | None:
+    async def get(self, request: CapabilityRequest) -> Capability | None:
         return None
 
 
@@ -137,7 +140,7 @@ def test_broken_implementations_fail_with_a_description() -> None:
 
 
 def test_sample_capabilities_cover_every_type() -> None:
-    samples = sample_capabilities("svc")
+    samples = sample_capabilities(ServerRequest(server_id="svc"))
     assert sorted(str(c.type) for c in samples) == [
         "prompt",
         "resource",

@@ -160,10 +160,9 @@ class OpenTelemetryInterceptor(Interceptor):
             attributes["mcp.resource.uri"] = redact_secrets(capability.uri)
             target = attributes["mcp.resource.uri"]
         elif isinstance(capability, ResourceTemplate):
-            # The template, not the URI it expands to, which may carry the values
-            # of its variables.
-            attributes["mcp_capability_router.resource.uri_template"] = capability.uri_template
-            target = capability.uri_template
+            # Do not record expanded arguments or static credentials in the template.
+            target = redact_secrets(capability.uri_template)
+            attributes["mcp_capability_router.resource.uri_template"] = target
         if capability is not None:
             attributes["mcp_capability_router.capability_id"] = redact_secrets(
                 capability.capability_id

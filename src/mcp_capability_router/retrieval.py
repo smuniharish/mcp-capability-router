@@ -44,16 +44,18 @@ from retrievalloom.contracts.component import ComponentInfo, make_info
 from retrievalloom.contracts.models import EmbeddingModelABC, TokenizerABC
 from retrievalloom.domain.reports import IngestOutcome
 
-from ._internal.concurrency import consume_outcome
+from ._internal.concurrency import consume_outcome, finish_before_cancelling
 from ._internal.model import FrozenModel, PositiveInt, Text
 from .contracts import CandidateRetrievalRequest, CapabilityRetriever
 from .errors import ConfigurationError
 from .models import Capability, Resource, ResourceTemplate
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterator, Sequence
+    from collections.abc import Iterator, Sequence
 
     from retrievalloom import FilterExpression
+
+    from .contracts import CapabilityIdsRequest
 
 _SEPARATORS = re.compile(r"[\W_]+")
 _CAMEL_CASE = re.compile(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|[0-9]+")
@@ -106,6 +108,18 @@ _CONFIGURATION_ERRORS = (
 )
 
 
+class EmbedDocumentsRequest(FrozenModel):
+    """Supplies a batch of texts to embed in order."""
+
+    texts: tuple[Text, ...] = pydantic.Field(repr=False)
+
+
+class EmbedQueryRequest(FrozenModel):
+    """Supplies the search text to embed."""
+
+    text: Text = pydantic.Field(repr=False)
+
+
 class Embedder(ABC):
     """Turns text into dense vectors for `LoomRetriever`.
 
@@ -116,21 +130,21 @@ class Embedder(ABC):
     Example:
         ```python
         class MyEmbedder(Embedder):
-            async def embed_documents(self, texts):
-                return await my_service.embed(list(texts))
+            async def embed_documents(self, request: EmbedDocumentsRequest):
+                return await my_service.embed(list(request.texts))
 
-            async def embed_query(self, text):
-                [vector] = await my_service.embed([text])
+            async def embed_query(self, request: EmbedQueryRequest):
+                [vector] = await my_service.embed([request.text])
                 return vector
         ```
     """
 
     @abstractmethod
-    async def embed_documents(self, texts: Sequence[str]) -> Sequence[Sequence[float]]:
-        """Return one vector per text, in the order of `texts`."""
+    async def embed_documents(self, request: EmbedDocumentsRequest) -> Sequence[Sequence[float]]:
+        """Return one vector per text, in the order given."""
 
     @abstractmethod
-    async def embed_query(self, text: str) -> Sequence[float]:
+    async def embed_query(self, request: EmbedQueryRequest) -> Sequence[float]:
         """Return the vector of a search query."""
 
 
@@ -310,11 +324,11 @@ class _EmbeddingModel(EmbeddingModelABC):
 
     async def embed_documents(self, texts: Sequence[str]) -> Sequence[Sequence[float]]:
         """Embed document texts with the wrapped embedder."""
-        return await self._embedder.embed_documents(texts)
+        return await self._embedder.embed_documents(EmbedDocumentsRequest(texts=tuple(texts)))
 
     async def embed_query(self, text: str) -> Sequence[float]:
         """Embed a query with the wrapped embedder."""
-        return await self._embedder.embed_query(text)
+        return await self._embedder.embed_query(EmbedQueryRequest(text=text))
 
 
 class LoomRetrieverConfig(FrozenModel):
@@ -492,7 +506,8 @@ class LoomRetriever(CapabilityRetriever):
         Equal scores are ordered by capability ID, so rankings do not depend on
         the order in which capabilities were indexed. A blank query, or one
         without usable words when nothing embeds it, returns the candidates in
-        capability-ID order.
+        capability-ID order. If cancelled during engine startup, the retriever
+        finishes startup and closes the unused engine before propagating cancellation.
 
         Raises:
             ConfigurationError: If the engine rejects its configuration or
@@ -567,7 +582,7 @@ class LoomRetriever(CapabilityRetriever):
             engine, self._engine = self._engine, None
             if engine is not None:
                 closing = asyncio.get_running_loop().create_task(
-                    self._release(engine, self._closing),
+                    finish_before_cancelling(self._release(engine, self._closing)),
                     name="mcp-capability-router:retriever:close",
                 )
                 closing.add_done_callback(consume_outcome)
@@ -619,11 +634,11 @@ class LoomRetriever(CapabilityRetriever):
             msg = "errors while closing the retriever"
             raise BaseExceptionGroup(msg, errors)
 
-    async def forget(self, capability_ids: Collection[str]) -> None:
+    async def forget(self, request: CapabilityIdsRequest) -> None:
         """Delete removed capabilities from the index."""
         async with self._lock:
             engine = self._engine
-            known = [key for key in capability_ids if key in self._texts]
+            known = list(dict.fromkeys(key for key in request.capability_ids if key in self._texts))
             if engine is None or not known:
                 return
             await self._delete(engine, known)
@@ -723,7 +738,7 @@ class LoomRetriever(CapabilityRetriever):
         tokenizer = self._tokenizer if components.tokenizer is None else components.tokenizer
         embedding = components.embedding
         if settings.embedder is not None:
-            probe = await settings.embedder.embed_query("capability")
+            probe = await settings.embedder.embed_query(EmbedQueryRequest(text="capability"))
             if not probe:
                 msg = "the embedder returned an empty vector"
                 raise ConfigurationError(msg)
@@ -740,9 +755,9 @@ class LoomRetriever(CapabilityRetriever):
                 )
             )
             try:
-                await engine.initialize()
+                await finish_before_cancelling(engine.initialize())
             except BaseException:
-                await engine.close()
+                await finish_before_cancelling(engine.close())
                 raise
         except _CONFIGURATION_ERRORS as error:
             raise ConfigurationError(str(error)) from error

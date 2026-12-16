@@ -35,6 +35,14 @@ All notable changes are recorded here using
 
 ### Changed
 
+- **Breaking API change for callers and extensions:** registry mutations and
+  lookups, retriever eviction, adapter resource reads, embedding, cache store
+  operations, routed-tool calls, and refresh-state factories now take typed
+  request objects instead of scalar arguments or raw collections. See
+  [Extending the router](https://mcp-capabilty-router.readthedocs.io/en/latest/guides/extending/).
+- Construct `RetryAfterWait` with `RetryAfterWaitConfig`. The configured maximum
+  applies to both the server's `Retry-After` delay and the fallback.
+
 - The refresh-engine integration uses operation contexts, metric measurements,
   configuration-based scheduling, and atomic state-change batches.
 - Tool arguments and results are recorded on spans only with

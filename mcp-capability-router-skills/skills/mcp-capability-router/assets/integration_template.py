@@ -42,6 +42,7 @@ from mcp_capability_router import (
     RuntimeConfig,
     ServerRequest,
     Tool,
+    ToolCallRequest,
     is_retryable,
 )
 
@@ -156,7 +157,7 @@ async def main() -> None:
     async with open_runtime(metrics) as runtime:
         request = RouteToolsRequest(query="search tickets about the VPN", limit=1)
         [tool] = await runtime.route_tools(request)
-        result = await tool({"text": "VPN"})
+        result = await tool(ToolCallRequest(arguments={"text": "VPN"}))
         print(f"{tool.name}: {result.data}")
         try:
             await runtime.execute(

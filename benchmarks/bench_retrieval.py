@@ -44,8 +44,13 @@ from typing import TYPE_CHECKING
 from mcp_capability_router import (
     CandidateRetrievalRequest,
     Capability,
+    CapabilityBatchRequest,
+    CapabilityIdsRequest,
+    CapabilityRequest,
     CapabilityType,
     Embedder,
+    EmbedDocumentsRequest,
+    EmbedQueryRequest,
     InMemoryRegistry,
     LoomRetriever,
     LoomRetrieverConfig,
@@ -56,6 +61,7 @@ from mcp_capability_router import (
     RegistryListRequest,
     RetrieveRequest,
     RuntimeConfig,
+    ServerRequest,
     Tool,
 )
 
@@ -75,11 +81,11 @@ ROUNDS = 20
 class HashEmbedder(Embedder):
     """A fast, deterministic stand-in for an embedding model."""
 
-    async def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
-        return [await self.embed_query(text) for text in texts]
+    async def embed_documents(self, request: EmbedDocumentsRequest) -> list[list[float]]:
+        return [await self.embed_query(EmbedQueryRequest(text=text)) for text in request.texts]
 
-    async def embed_query(self, text: str) -> list[float]:
-        digest = hashlib.sha256(text.encode()).digest()
+    async def embed_query(self, request: EmbedQueryRequest) -> list[float]:
+        digest = hashlib.sha256(request.text.encode()).digest()
         return [byte / 255 for byte in digest]
 
 
@@ -182,7 +188,7 @@ async def register_servers(
     capabilities: Sequence[Capability],
     servers: int,
 ) -> None:
-    await registry.upsert_many(capabilities)
+    await registry.upsert_many(CapabilityBatchRequest(capabilities=capabilities))
     for index in range(servers):
         await runtime.register(
             RegisterServerRequest(server_id=f"s{index}", adapter_factory=never_connects)
@@ -231,7 +237,7 @@ async def secondary_indexes_mb(size: int, servers: int) -> float:
 
     async def registry() -> object:
         built = InMemoryRegistry()
-        await built.upsert_many(candidates)
+        await built.upsert_many(CapabilityBatchRequest(capabilities=candidates))
         return built
 
     return await retained(registry) - await retained(plain)
@@ -279,7 +285,11 @@ async def scale(size: int, servers: int) -> dict[str, float]:
 
         first = candidates[0]
         await registry.upsert_many(
-            [dataclasses.replace(first, description=f"{first.description} Updated.")]
+            CapabilityBatchRequest(
+                capabilities=[
+                    dataclasses.replace(first, description=f"{first.description} Updated.")
+                ]
+            )
         )
         started = time.perf_counter()
         await runtime.retrieve(everything)
@@ -289,7 +299,7 @@ async def scale(size: int, servers: int) -> dict[str, float]:
             dataclasses.replace(capability, description=f"{capability.description} Revised.")
             for capability in candidates[1::100]
         ]
-        await registry.upsert_many(changed)
+        await registry.upsert_many(CapabilityBatchRequest(capabilities=changed))
         started = time.perf_counter()
         await runtime.retrieve(everything)
         results["1% changed ms"] = (time.perf_counter() - started) * 1000
@@ -297,8 +307,8 @@ async def scale(size: int, servers: int) -> dict[str, float]:
         deleted = [capability.capability_id for capability in candidates[2::100]]
         started = time.perf_counter()
         for capability_id in deleted:
-            await registry.remove(capability_id)
-        await runtime.retriever.forget(deleted)
+            await registry.remove(CapabilityRequest(capability_id=capability_id))
+        await runtime.retriever.forget(CapabilityIdsRequest(capability_ids=tuple(deleted)))
         await runtime.retrieve(everything)
         results["1% deleted ms"] = (time.perf_counter() - started) * 1000
 
@@ -316,10 +326,10 @@ async def scale(size: int, servers: int) -> dict[str, float]:
             for capability in candidates[3::100]
         ]
         started = time.perf_counter()
-        await registry.upsert_many(replaced)
+        await registry.upsert_many(CapabilityBatchRequest(capabilities=replaced))
         results["upsert 1% ms"] = (time.perf_counter() - started) * 1000
         started = time.perf_counter()
-        await registry.remove_server(f"s{servers - 1}")
+        await registry.remove_server(ServerRequest(server_id=f"s{servers - 1}"))
         results["remove srv ms"] = (time.perf_counter() - started) * 1000
     results["memory MB"] = await memory_mb(size, servers)
     results["indexes MB"] = await secondary_indexes_mb(size, servers)

@@ -13,6 +13,7 @@ other failure proves that the server answered, so it never opens a circuit.
 
 from __future__ import annotations
 
+import math
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
@@ -21,7 +22,7 @@ from purgatory import AsyncCircuitBreakerFactory
 from tenacity import AsyncRetrying
 from tenacity.wait import wait_base
 
-from ._internal.model import Flag, FrozenModel, PositiveInt, PositiveSeconds
+from ._internal.model import Flag, FrozenModel, NonNegativeSeconds, PositiveInt, PositiveSeconds
 from .errors import (
     AuthenticationError,
     AuthorizationError,
@@ -167,12 +168,31 @@ def is_retryable(error: BaseException) -> bool:
     return categorize_failure(error) in TRANSIENT_FAILURES
 
 
+class RetryAfterWaitConfig(FrozenModel):
+    """Configures a Tenacity fallback and a finite, non-negative delay ceiling."""
+
+    fallback: wait_base
+    max_delay: NonNegativeSeconds = 60.0
+    """Caps both server and fallback delays. Zero permits immediate retries only."""
+
+
+def _valid_delay(delay: object) -> bool:
+    if isinstance(delay, bool) or not isinstance(delay, int | float):
+        return False
+    try:
+        return math.isfinite(delay) and delay >= 0
+    except OverflowError:
+        return False
+
+
 class RetryAfterWait(wait_base):
     """A `tenacity` wait that honors the `Retry-After` header of a throttling server.
 
     After a `RateLimitError` or a `ServerUnavailableError` whose server named a
-    delay, it waits that long, up to `max_delay`; after any other failure, it waits
-    as `fallback` does:
+    valid delay, it honors that delay. Otherwise it uses the fallback strategy.
+    Both paths are capped by `max_delay`. The fallback is evaluated only when
+    needed; a negative, non-finite, or non-numeric result raises `ValueError`
+    instead of scheduling another attempt.
 
     ```python
     from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt
@@ -180,26 +200,31 @@ class RetryAfterWait(wait_base):
 
     retry = AsyncRetrying(
         stop=stop_after_attempt(3),
-        wait=RetryAfterWait(wait_exponential_jitter(multiplier=0.2, max=5)),
+        wait=RetryAfterWait(
+            RetryAfterWaitConfig(fallback=wait_exponential_jitter(multiplier=0.2, max=5))
+        ),
         retry=retry_if_exception(is_retryable),
     )
     ```
     """
 
-    def __init__(self, fallback: wait_base, *, max_delay: float = 60.0) -> None:
-        """Wait as the server asks, up to `max_delay` seconds, or as `fallback` does."""
-        self.fallback = fallback
-        self.max_delay = max_delay
+    def __init__(self, config: RetryAfterWaitConfig) -> None:
+        """Create a wait from its validated configuration."""
+        self._config = config
 
     def __call__(self, retry_state: RetryCallState) -> float:
         """Return the seconds to wait before the next attempt."""
         outcome = retry_state.outcome
         error = outcome.exception() if outcome is not None and outcome.failed else None
-        if isinstance(error, RateLimitError | ServerUnavailableError) and (
-            error.retry_after is not None
-        ):
-            return min(error.retry_after, self.max_delay)
-        return self.fallback(retry_state)
+        if isinstance(error, RateLimitError | ServerUnavailableError):
+            delay = error.retry_after
+            if delay is not None and _valid_delay(delay):
+                return min(delay, self._config.max_delay)
+        delay = self._config.fallback(retry_state)
+        if not _valid_delay(delay):
+            msg = "RetryAfterWait fallback must return a finite, non-negative number of seconds"
+            raise ValueError(msg)
+        return min(delay, self._config.max_delay)
 
 
 class ResiliencePolicy(FrozenModel):

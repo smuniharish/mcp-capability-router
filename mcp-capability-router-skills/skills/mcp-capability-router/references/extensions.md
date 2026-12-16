@@ -9,7 +9,7 @@ Configure downstream objects directly:
 
 | Library | Object | Entry point |
 | --- | --- | --- |
-| refresh-engine | `StateStore` | Policy `state_store` or `RuntimeConfig.state_store_factory(server_id)` |
+| refresh-engine | `StateStore` | Policy `state_store` or a `RuntimeConfig.state_store_factory` that takes `ServerRequest` |
 | refresh-engine | `FingerprintStrategy`, `EventPublisher`, handlers, `RefreshConfig` | Policy `fingerprint`, `events`, `event_handlers`, `config` |
 | refresh-engine | Async `MetricsSink` | `RuntimeConfig.metrics` |
 | purgatory | `AsyncCircuitBreakerFactory`, Redis unit of work | `ResiliencePolicy.circuit_breaker` |

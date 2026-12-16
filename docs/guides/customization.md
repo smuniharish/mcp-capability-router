@@ -57,10 +57,11 @@ from mcp_capability_router import (
     MCPRuntime,
     ResiliencePolicy,
     RuntimeConfig,
+    ServerRequest,
 )
 
 
-def state_store(server_id: str) -> InMemoryStateStore:
+def state_store(request: ServerRequest) -> InMemoryStateStore:
     return InMemoryStateStore()
 
 
@@ -85,7 +86,7 @@ runtime = MCPRuntime(
 | `resilience` | `ResiliencePolicy()` | Timeouts, retries, rate limit, circuit breakers, and per-server concurrency of servers registered without their own policy |
 | `interceptors` | `()` | `Interceptor` instances or async functions wrapping every server operation, in order |
 | `metrics` | `None` | refresh-engine `MetricsSink` for operation and refresh metrics |
-| `state_store_factory` | `None` (in memory) | Creates the refresh state store of each server registered without `RefreshPolicy.state_store`; called with the server ID, and may be async |
+| `state_store_factory` | `None` (in memory) | Creates the refresh state store of each server registered without `RefreshPolicy.state_store`; called with a `ServerRequest`, and may be async |
 | `tracing` | `"router"` | Which spans server operations record: `"router"`, `"fastmcp"`, `"all"`, or `"off"` |
 | `telemetry` | `OpenTelemetryConfig()` | Tracer, tracer provider, and tool content capture of the router's spans |
 
@@ -237,6 +238,7 @@ the runtime then adds none. See [Observability](observability.md).
 
 ```python
 from mcp_capability_router import (
+    CacheInvalidationRequest,
     InMemoryResultCacheStore,
     InMemoryResultCacheStoreConfig,
     MCPRuntime,
@@ -248,7 +250,7 @@ from mcp_capability_router import (
 store = InMemoryResultCacheStore(InMemoryResultCacheStoreConfig(max_entries=1024))
 cache = ToolResultCache(ToolResultCacheConfig(ttl=60, store=store))
 runtime = MCPRuntime(RuntimeConfig(interceptors=[cache]))
-await cache.invalidate("catalog")
+await cache.invalidate(CacheInvalidationRequest(server_id="catalog"))
 ```
 
 Only read-only tools are cached by default. Override `cacheable` only for tools

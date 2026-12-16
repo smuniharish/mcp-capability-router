@@ -18,7 +18,7 @@ Requires a PostgreSQL database:
 import asyncio
 import json
 import os
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 
 import asyncpg
@@ -34,7 +34,10 @@ from refresh_engine import (
 
 from mcp_capability_router import (
     Capability,
+    CapabilityBatchRequest,
+    CapabilityIdsRequest,
     CapabilityRegistry,
+    CapabilityRequest,
     MCPRuntime,
     RefreshPolicy,
     RegisterServerRequest,
@@ -79,7 +82,7 @@ class PostgresRegistry(CapabilityRegistry):
     def __init__(self, pool: asyncpg.Pool) -> None:
         self._pool = pool
 
-    async def upsert_many(self, capabilities: Iterable[Capability]) -> None:
+    async def upsert_many(self, request: CapabilityBatchRequest) -> None:
         await self._pool.executemany(
             "INSERT INTO mcp_capabilities VALUES ($1, $2, $3, $4)"
             " ON CONFLICT (id) DO UPDATE SET server_id = EXCLUDED.server_id,"
@@ -91,27 +94,31 @@ class PostgresRegistry(CapabilityRegistry):
                     str(capability.type),
                     capability_to_json(capability),
                 )
-                for capability in capabilities
+                for capability in request.capabilities
             ],
         )
 
-    async def remove(self, capability_id: str) -> None:
-        await self._pool.execute("DELETE FROM mcp_capabilities WHERE id = $1", capability_id)
+    async def remove(self, request: CapabilityRequest) -> None:
+        await self._pool.execute(
+            "DELETE FROM mcp_capabilities WHERE id = $1", request.capability_id
+        )
 
-    async def remove_server(self, server_id: str) -> None:
-        await self._pool.execute("DELETE FROM mcp_capabilities WHERE server_id = $1", server_id)
+    async def remove_server(self, request: ServerRequest) -> None:
+        await self._pool.execute(
+            "DELETE FROM mcp_capabilities WHERE server_id = $1", request.server_id
+        )
 
-    async def get(self, capability_id: str) -> Capability | None:
+    async def get(self, request: CapabilityRequest) -> Capability | None:
         document = await self._pool.fetchval(
-            "SELECT document FROM mcp_capabilities WHERE id = $1", capability_id
+            "SELECT document FROM mcp_capabilities WHERE id = $1", request.capability_id
         )
         return capability_from_json(document) if document is not None else None
 
-    async def get_many(self, capability_ids: Iterable[str]) -> dict[str, Capability]:
+    async def get_many(self, request: CapabilityIdsRequest) -> dict[str, Capability]:
         """Fetch every capability in one round trip instead of one query per ID."""
         rows = await self._pool.fetch(
             "SELECT id, document FROM mcp_capabilities WHERE id = ANY($1::text[])",
-            list(capability_ids),
+            list(request.capability_ids),
         )
         return {row["id"]: capability_from_json(row["document"]) for row in rows}
 
@@ -219,7 +226,7 @@ async def main() -> None:
             return MCPRuntime(
                 RuntimeConfig(
                     registry=PostgresRegistry(pool),
-                    state_store_factory=lambda server_id: PostgresStateStore(pool, server_id),
+                    state_store_factory=lambda request: PostgresStateStore(pool, request.server_id),
                 )
             )
 

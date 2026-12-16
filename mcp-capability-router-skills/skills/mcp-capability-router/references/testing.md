@@ -26,7 +26,7 @@ async def test_routes(runtime: MCPRuntime) -> None:
         RouteToolsRequest(query="invoices of a customer", server_id="billing", limit=1)
     )
     assert tool.capability_id == "billing:tool:list_invoices"
-    result = await tool({"customer_id": "c-100"})
+    result = await tool(ToolCallRequest(arguments={"customer_id": "c-100"}))
     assert result.data == ["inv-1"]
 ```
 
@@ -48,7 +48,8 @@ values to keep tests fast:
 ## Agents without a model
 
 Any framework: script the model's tool calls and run them with
-`await runtime.resolve_tool(ResolveToolRequest(name=name))` and `await tool(arguments)`.
+`await runtime.resolve_tool(ResolveToolRequest(name=name))` and
+`await tool(ToolCallRequest(arguments=arguments))`.
 
 LangChain's `GenericFakeChatModel` raises on `bind_tools`; subclass it:
 

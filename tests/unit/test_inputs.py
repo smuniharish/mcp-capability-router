@@ -13,6 +13,8 @@ from mcp_capability_router import (
     AdapterToolRequest,
     CacheSetRequest,
     CandidateRetrievalRequest,
+    CapabilityBatchRequest,
+    CapabilityIdsRequest,
     CapabilityType,
     FastMCPConfig,
     InMemoryResultCacheStoreConfig,
@@ -25,10 +27,12 @@ from mcp_capability_router import (
     RefreshServersRequest,
     RegisterServerRequest,
     RegistryListRequest,
+    ResourceReadRequest,
     RetrieveRequest,
     RoutedToolConfig,
     RouteToolsRequest,
     RuntimeConfig,
+    ToolCallRequest,
 )
 from tests.support import FakeAdapter, demo_server, prompt, tool
 
@@ -143,8 +147,21 @@ def test_extension_requests_hide_sensitive_values_in_repr() -> None:
         CacheSetRequest(key="s:key", value=secret, ttl=60),
         CandidateRetrievalRequest(query=secret, candidates=[], limit=1),
         InterceptorRequest(context=context, call_next=next_call),
+        ResourceReadRequest(uri=f"https://example.test?token={secret}"),
+        CapabilityIdsRequest(capability_ids=(secret,)),
+        ToolCallRequest(arguments={"key": secret}),
     )
     assert all(secret not in repr(request) for request in requests)
+
+
+def test_a_capability_batch_snapshots_the_input_and_checks_its_records() -> None:
+    capability = tool("s", "t")
+    supplied = [capability]
+    request = CapabilityBatchRequest(capabilities=supplied)
+    supplied.clear()
+    assert request.capabilities == (capability,)
+    with pytest.raises(ValidationError, match="every item must be a Capability"):
+        CapabilityBatchRequest(capabilities=["s:tool:t"])  # type: ignore[list-item]
 
 
 class TestExtensionRequests:

@@ -13,6 +13,8 @@ from refresh_engine import (
     ResourceSource,
 )
 
+from ..contracts import CapabilityBatchRequest, CapabilityRequest
+
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Collection, Sequence
 
@@ -99,7 +101,9 @@ class RegistryOperation(RefreshOperation):
         snapshot = context.snapshot
         if snapshot is None:
             resource_id = context.resource.resource_id
-            await self._registry.remove(resource_id)
+            await self._registry.remove(CapabilityRequest(capability_id=resource_id))
             await self._forget((resource_id,))
         else:
-            await self._registry.upsert_many((snapshot.content,))
+            await self._registry.upsert_many(
+                CapabilityBatchRequest(capabilities=(snapshot.content,))
+            )

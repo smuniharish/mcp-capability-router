@@ -7,8 +7,14 @@ from typing import TYPE_CHECKING
 from .contracts import CapabilityRegistry, RegistryListRequest
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Sequence
 
+    from .contracts import (
+        CapabilityBatchRequest,
+        CapabilityIdsRequest,
+        CapabilityRequest,
+        ServerRequest,
+    )
     from .models import Capability, CapabilityType
 
 
@@ -34,9 +40,9 @@ class InMemoryRegistry(CapabilityRegistry):
         self._by_type: dict[CapabilityType, dict[str, Capability]] = {}
         self._by_server_type: dict[tuple[str, CapabilityType], dict[str, Capability]] = {}
 
-    async def upsert_many(self, capabilities: Iterable[Capability]) -> None:
-        """Insert or replace `capabilities`, keyed by `capability_id`."""
-        for capability in capabilities:
+    async def upsert_many(self, request: CapabilityBatchRequest) -> None:
+        """Insert or replace the requested capabilities, keyed by `capability_id`."""
+        for capability in request.capabilities:
             key = capability.capability_id
             self._discard(key)
             self._items[key] = capability
@@ -45,25 +51,25 @@ class InMemoryRegistry(CapabilityRegistry):
             self._by_type.setdefault(kind, {})[key] = capability
             self._by_server_type.setdefault((server_id, kind), {})[key] = capability
 
-    async def remove(self, capability_id: str) -> None:
+    async def remove(self, request: CapabilityRequest) -> None:
         """Remove one capability; do nothing if it is not stored."""
-        self._discard(capability_id)
+        self._discard(request.capability_id)
 
-    async def remove_server(self, server_id: str) -> None:
-        """Remove every capability of the server `server_id`."""
-        for capability_id in list(self._by_server.get(server_id, ())):
+    async def remove_server(self, request: ServerRequest) -> None:
+        """Remove every capability of the requested server."""
+        for capability_id in list(self._by_server.get(request.server_id, ())):
             self._discard(capability_id)
 
-    async def get(self, capability_id: str) -> Capability | None:
-        """Return the capability `capability_id`, or `None` if it is not stored."""
-        return self._items.get(capability_id)
+    async def get(self, request: CapabilityRequest) -> Capability | None:
+        """Return the requested capability, or `None` if it is not stored."""
+        return self._items.get(request.capability_id)
 
-    async def get_many(self, capability_ids: Iterable[str]) -> dict[str, Capability]:
-        """Return the stored capabilities among `capability_ids`, by ID."""
+    async def get_many(self, request: CapabilityIdsRequest) -> dict[str, Capability]:
+        """Return the requested capabilities that are stored, by ID."""
         items = self._items
         return {
             capability_id: items[capability_id]
-            for capability_id in capability_ids
+            for capability_id in request.capability_ids
             if capability_id in items
         }
 

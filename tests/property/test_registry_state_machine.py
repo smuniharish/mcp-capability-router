@@ -16,7 +16,15 @@ from hypothesis.stateful import (
     rule,
 )
 
-from mcp_capability_router import Capability, CapabilityType, InMemoryRegistry, RegistryListRequest
+from mcp_capability_router import (
+    Capability,
+    CapabilityBatchRequest,
+    CapabilityRequest,
+    CapabilityType,
+    InMemoryRegistry,
+    RegistryListRequest,
+    ServerRequest,
+)
 from tests.support import prompt, resource, tool
 
 if TYPE_CHECKING:
@@ -51,7 +59,7 @@ class RegistryMachine(RuleBasedStateMachine):
 
     @rule(items=st.lists(capabilities(), max_size=4))
     def upsert(self, items: list[Capability]) -> None:
-        self.run(self.registry.upsert_many(items))
+        self.run(self.registry.upsert_many(CapabilityBatchRequest(capabilities=items)))
         for item in items:
             self.model.pop(item.capability_id, None)
             self.model[item.capability_id] = item
@@ -60,7 +68,7 @@ class RegistryMachine(RuleBasedStateMachine):
     @rule(data=st.data())
     def remove_known(self, data: st.DataObject) -> None:
         capability_id = data.draw(st.sampled_from(sorted(self.model)))
-        self.run(self.registry.remove(capability_id))
+        self.run(self.registry.remove(CapabilityRequest(capability_id=capability_id)))
         del self.model[capability_id]
 
     @precondition(lambda self: bool(self.model))
@@ -69,7 +77,7 @@ class RegistryMachine(RuleBasedStateMachine):
         # A replacement under the same ID may belong to another server or type.
         capability_id = data.draw(st.sampled_from(sorted(self.model)))
         moved = dataclasses.replace(item, capability_id=capability_id)
-        self.run(self.registry.upsert_many([moved]))
+        self.run(self.registry.upsert_many(CapabilityBatchRequest(capabilities=[moved])))
         del self.model[capability_id]
         self.model[capability_id] = moved
 
@@ -80,7 +88,7 @@ class RegistryMachine(RuleBasedStateMachine):
 
     @rule(server=SERVERS)
     def remove_server(self, server: str) -> None:
-        self.run(self.registry.remove_server(server))
+        self.run(self.registry.remove_server(ServerRequest(server_id=server)))
         self.model = {key: c for key, c in self.model.items() if c.server_id != server}
 
     @invariant()
@@ -101,7 +109,7 @@ class RegistryMachine(RuleBasedStateMachine):
                 c for c in self.model.values() if c.type is kind
             ]
         for key, value in self.model.items():
-            assert self.run(self.registry.get(key)) is value
+            assert self.run(self.registry.get(CapabilityRequest(capability_id=key))) is value
 
     def teardown(self) -> None:
         loop = getattr(self, "loop", None)

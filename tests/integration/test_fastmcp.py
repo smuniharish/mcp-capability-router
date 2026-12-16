@@ -42,10 +42,12 @@ from mcp_capability_router import (
     RegistryListRequest,
     ResiliencePolicy,
     Resource,
+    ResourceReadRequest,
     ResourceTemplate,
     ResourceTemplateRequest,
     RetrieveRequest,
     RetryAfterWait,
+    RetryAfterWaitConfig,
     RuntimeConfig,
     ServerConnectionError,
     ServerRequest,
@@ -176,10 +178,10 @@ class TestFastMCPAdapter:
             await adapter.call_tool(AdapterToolRequest(name="missing", arguments={}))
 
     async def test_reads_resources_and_renders_prompts(self, adapter: FastMCPAdapter) -> None:
-        [text] = await adapter.read_resource("resource://notes/readme")
+        [text] = await adapter.read_resource(ResourceReadRequest(uri="resource://notes/readme"))
         assert isinstance(text, types.TextResourceContents)
         assert (text.text, text.mime_type) == ("# Hello", "text/markdown")
-        [blob] = await adapter.read_resource("resource://images/pixel")
+        [blob] = await adapter.read_resource(ResourceReadRequest(uri="resource://images/pixel"))
         assert isinstance(blob, types.BlobResourceContents)
         assert base64.b64decode(blob.blob) == b"\x89PNG\r\n"
         rendered = await adapter.get_prompt(
@@ -188,7 +190,7 @@ class TestFastMCPAdapter:
         assert isinstance(rendered, types.GetPromptResult)
         assert rendered.messages[0].content.text == "Summarize MCP in a neutral tone."  # type: ignore[union-attr]
         with pytest.raises(InvalidRequestError, match="Resource not found"):
-            await adapter.read_resource("resource://missing")
+            await adapter.read_resource(ResourceReadRequest(uri="resource://missing"))
         with pytest.raises(InvalidRequestError, match="Unknown prompt"):
             await adapter.get_prompt(AdapterPromptRequest(name="missing", arguments={}))
 
@@ -569,7 +571,10 @@ class TestServerChanges:
 
             # Announcements sent before the subscription starts are not delivered.
             async with asyncio.timeout(10):
-                while await runtime.registry.get("demo:tool:added") is None:
+                while (
+                    await runtime.registry.get(CapabilityRequest(capability_id="demo:tool:added"))
+                    is None
+                ):
                     await server.notify_tools_changed()
                     await asyncio.sleep(0.05)
 
@@ -791,7 +796,7 @@ class TestRuntimeWithFastMCP:
 
         retry = AsyncRetrying(
             stop=stop_after_attempt(2),
-            wait=RecordedWait(wait_fixed(1)),
+            wait=RecordedWait(RetryAfterWaitConfig(fallback=wait_fixed(1))),
             retry=retry_if_exception(is_retryable),
             reraise=True,
         )

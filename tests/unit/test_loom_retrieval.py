@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import gc
 import re
 from typing import TYPE_CHECKING, Any
 
+import aiosqlite
 import pytest
 import retrievalloom
 from pydantic import ValidationError
@@ -28,9 +28,12 @@ from retrievalloom.index.text import SimpleTokenizer
 
 from mcp_capability_router import (
     CandidateRetrievalRequest,
+    CapabilityIdsRequest,
     CapabilityRetriever,
     ConfigurationError,
     Embedder,
+    EmbedDocumentsRequest,
+    EmbedQueryRequest,
     LoomRetriever,
     LoomRetrieverConfig,
     ResourceTemplate,
@@ -61,13 +64,13 @@ class WordEmbedder(Embedder):
         words = set(re.findall(r"[a-z]+", text.lower()))
         return [1.0 if word in words else 0.0 for word in VOCABULARY] + [0.01]
 
-    async def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
-        self.documents.extend(texts)
-        return [self.vector(text)[: self.size] for text in texts]
+    async def embed_documents(self, request: EmbedDocumentsRequest) -> list[list[float]]:
+        self.documents.extend(request.texts)
+        return [self.vector(text)[: self.size] for text in request.texts]
 
-    async def embed_query(self, text: str) -> list[float]:
-        self.queries.append(text)
-        return self.vector(text)[: self.size]
+    async def embed_query(self, request: EmbedQueryRequest) -> list[float]:
+        self.queries.append(request.text)
+        return self.vector(request.text)[: self.size]
 
 
 class LengthReranker(RerankerABC):
@@ -422,7 +425,9 @@ class TestKeyword:
                 )
             ),
         ]
-        await retriever.forget(capability_ids(servers["c"]))
+        await retriever.forget(
+            CapabilityIdsRequest(capability_ids=tuple(capability_ids(servers["c"])))
+        )
         assert set(retriever._groups) == {("a", "tool"), ("b", "tool")}
         assert retriever._groups_by_server == {
             "a": {("a", "tool")},
@@ -550,12 +555,14 @@ class TestKeyword:
         await crowded.close()
 
     async def test_forget_deletes_removed_capabilities(self, retriever: LoomRetriever) -> None:
-        await retriever.forget(["s:tool:read_file"])
+        await retriever.forget(CapabilityIdsRequest(capability_ids=("s:tool:read_file",)))
         items = catalog()
         await retriever.retrieve(
             CandidateRetrievalRequest(query="email", candidates=items, limit=3)
         )
-        await retriever.forget(["s:tool:send_email", "missing:tool:x"])
+        await retriever.forget(
+            CapabilityIdsRequest(capability_ids=("s:tool:send_email", "missing:tool:x"))
+        )
         assert "s:tool:send_email" not in retriever._texts
         assert "s:tool:send_email" not in retriever._sources
         assert document_text(items[1]) not in retriever._tokenizer._documents
@@ -563,7 +570,7 @@ class TestKeyword:
             CandidateRetrievalRequest(query="email", candidates=items[:1] + items[2:], limit=3)
         )
         assert "s:tool:send_email" not in capability_ids(ranked)
-        await retriever.forget(["missing:tool:x"])
+        await retriever.forget(CapabilityIdsRequest(capability_ids=("missing:tool:x",)))
 
     async def test_unchanged_capability_objects_reuse_their_text(
         self, retriever: LoomRetriever, monkeypatch: pytest.MonkeyPatch
@@ -704,7 +711,9 @@ class TestLifecycle:
         retriever = LoomRetriever()
         await retriever.retrieve(email())
         delete = Gate(monkeypatch, "delete")
-        forgetting = asyncio.create_task(retriever.forget(["s:tool:send_email"]))
+        forgetting = asyncio.create_task(
+            retriever.forget(CapabilityIdsRequest(capability_ids=("s:tool:send_email",)))
+        )
         await delete.entered.wait()
         closing = asyncio.create_task(retriever.close())
         await settle()
@@ -720,7 +729,7 @@ class TestLifecycle:
         await search.entered.wait()
         closing = asyncio.create_task(retriever.close())
         await settle()
-        await retriever.forget(["s:tool:send_email"])
+        await retriever.forget(CapabilityIdsRequest(capability_ids=("s:tool:send_email",)))
         assert delete.calls == 1
         assert "s:tool:send_email" in retriever._texts
         search.release.set()
@@ -744,24 +753,31 @@ class TestLifecycle:
         assert closes.calls == 1
         assert not closing_tasks()
 
+    @pytest.mark.parametrize("fail", [False, True])
     async def test_cancelled_initialization_leaves_no_engine(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch, fail: bool
     ) -> None:
-        initialize = Gate(monkeypatch, "initialize")
+        failed = OSError("initialization failed") if fail else None
+        initialize = Gate(monkeypatch, "initialize", error=failed)
         closes = Gate(monkeypatch, "close", released=True)
         retriever = LoomRetriever()
         query = asyncio.create_task(retriever.retrieve(email()))
         await initialize.entered.wait()
         query.cancel()
-        with pytest.raises(asyncio.CancelledError):
+        await settle()
+        assert not query.done()
+        initialize.release.set()
+        with pytest.raises(asyncio.CancelledError) as raised:
             await query
+        assert raised.value.__cause__ is failed
         # The engine that did not start was closed, and nothing was indexed.
         assert (retriever.engine, closes.calls, retriever._leases) == (None, 1, 0)
         assert retriever._texts == {}
-        initialize.release.set()
+        monkeypatch.undo()
         assert capability_ids(await retriever.retrieve(email())) == ["s:tool:send_email"]
+        reopened = Gate(monkeypatch, "close", released=True)
         await retriever.close()
-        assert closes.calls == 2
+        assert reopened.calls == 1
 
     async def test_cancelled_queries_release_the_engine(
         self, monkeypatch: pytest.MonkeyPatch
@@ -866,17 +882,64 @@ class TestLifecycle:
     async def test_a_cancelled_engine_close_is_not_awaited_again(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        Gate(monkeypatch, "close")
+        closes = Gate(monkeypatch, "close")
         retriever = LoomRetriever()
         await retriever.retrieve(email())
         closing = asyncio.create_task(retriever.close())
-        await settle()
+        await closes.entered.wait()
         [task] = closing_tasks()
         task.cancel()
+        await settle()
+        task.cancel()
+        assert not closing.done()
+        closes.release.set()
         with pytest.raises(asyncio.CancelledError):
             await closing
         await retriever.close()
         assert retriever.engine is None
+        assert closes.calls == 1
+
+    @pytest.mark.parametrize("fail", [False, True])
+    async def test_sqlite_connections_close_across_restarts(
+        self, monkeypatch: pytest.MonkeyPatch, fail: bool
+    ) -> None:
+        opened: list[aiosqlite.Connection] = []
+        connect = aiosqlite.connect
+
+        def capture(*args: Any, **kwargs: Any) -> aiosqlite.Connection:
+            connection = connect(*args, **kwargs)
+            opened.append(connection)
+            return connection
+
+        monkeypatch.setattr(aiosqlite, "connect", capture)
+        initialize = Gate(
+            monkeypatch,
+            "initialize",
+            released=True,
+            error=OSError("startup failed") if fail else None,
+        )
+        closes = Gate(monkeypatch, "close")
+        retriever = LoomRetriever()
+        for cycle in (1, 2):
+            operation = asyncio.create_task(retriever.retrieve(email()))
+            if fail:
+                await closes.reached(cycle)
+            else:
+                assert capability_ids(await operation) == ["s:tool:send_email"]
+                operation = asyncio.create_task(retriever.close())
+                await closes.reached(cycle)
+            assert len(opened) == cycle
+            assert opened[-1]._connection is not None
+            closes.release.set()
+            if fail:
+                with pytest.raises(OSError, match="startup failed"):
+                    await operation
+            else:
+                await operation
+            assert all(connection._connection is None for connection in opened)
+            closes.release.clear()
+        assert initialize.calls == closes.calls == 2
+        await retriever.close()
 
 
 class TestEmbeddings:
@@ -919,13 +982,6 @@ class TestEmbeddings:
                 CandidateRetrievalRequest(query="x", candidates=catalog(), limit=1)
             )
 
-    # qdrant-client's local persistence leaks the probe connection it opens on
-    # first use, in every process that keeps a Qdrant collection in files. The
-    # test collects it itself, so the warning is not reported by a later test.
-    @pytest.mark.filterwarnings(
-        "ignore:Exception ignored while (finalizing database connection|calling deallocator)"
-        ":pytest.PytestUnraisableExceptionWarning"
-    )
     async def test_a_restarted_retriever_reuses_stored_documents(self, tmp_path: Path) -> None:
         embedder = WordEmbedder()
         resources = EngineResources(data_dir=tmp_path)
@@ -950,15 +1006,9 @@ class TestEmbeddings:
         )
         assert set(capability_ids(ranked)) <= set(capability_ids(others))
         await second.close()
-        gc.collect()
 
 
 class TestComponents:
-    @pytest.mark.filterwarnings(
-        "ignore:Exception ignored while finalizing database connection"
-        "|Exception ignored in. <sqlite3.Connection"
-        ":pytest.PytestUnraisableExceptionWarning"
-    )
     async def test_a_reranker_in_the_components_reorders_the_matches(self) -> None:
         reranker = LengthReranker()
         retriever = loom(components=Components(reranker=reranker))
@@ -969,15 +1019,7 @@ class TestComponents:
         assert capability_ids(ranked) == ["s:tool:file", "s:tool:file_long"]
         assert reranker.calls == 1
         await retriever.close()
-        del retriever
-        # Run SQLite's finalizers before this test's warning filter ends.
-        gc.collect()
 
-    @pytest.mark.filterwarnings(
-        "ignore:Exception ignored while finalizing database connection"
-        "|Exception ignored in. <sqlite3.Connection"
-        ":pytest.PytestUnraisableExceptionWarning"
-    )
     async def test_given_components_are_used_and_filtered(self) -> None:
         tokenizer = SimpleTokenizer()
         retriever = loom(components=Components(tokenizer=tokenizer))
@@ -994,6 +1036,3 @@ class TestComponents:
             == []
         )
         await retriever.close()
-        del retriever
-        # Run SQLite's finalizers before this test's warning filter ends.
-        gc.collect()

@@ -29,6 +29,7 @@ from mcp_capability_router import (
     RegisterServerRequest,
     RoutedTool,
     RouteToolsRequest,
+    ToolCallRequest,
 )
 
 QUESTION = "Find the customer Globex and tell me which of their invoices are open."
@@ -47,7 +48,7 @@ def definition(tool: RoutedTool) -> ChatCompletionFunctionToolParam:
 
 async def run(tool: RoutedTool, arguments: str) -> str:
     try:
-        result = await tool(json.loads(arguments or "{}"))
+        result = await tool(ToolCallRequest(arguments=json.loads(arguments or "{}")))
     except MCPCapabilityRouterError as error:
         return f"error: {error}"
     if result.structured_content is not None:
