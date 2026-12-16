@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
+
 import anyio
 import httpx2
 import pytest
@@ -20,12 +23,18 @@ from mcp_capability_router import (
     ServerUnavailableError,
     ToolExecutionError,
 )
-from mcp_capability_router._internal.translation import redact_secrets, translate_error, translated
+from mcp_capability_router._internal.translation import (
+    record_http_failure,
+    redact_secrets,
+    retry_after,
+    translate_error,
+    translated,
+)
 
 
-def status_error(status: int) -> httpx2.HTTPStatusError:
+def status_error(status: int, headers: dict[str, str] | None = None) -> httpx2.HTTPStatusError:
     request = httpx2.Request("POST", "https://example.com/mcp")
-    response = httpx2.Response(status, request=request)
+    response = httpx2.Response(status, request=request, headers=headers)
     return httpx2.HTTPStatusError(f"status {status}", request=request, response=response)
 
 
@@ -126,3 +135,48 @@ def test_keeps_url_credentials_out_of_transport_errors() -> None:
         redact_secrets("see http://host/path and ws://a@b?c=d") == "see http://host/path and ws://b"
     )
     assert str(translate_error(OSError())) == "OSError"
+
+
+def test_reads_the_delay_that_a_server_asks_for() -> None:
+    later = format_datetime(datetime.now(UTC) + timedelta(seconds=30), usegmt=True)
+    naive = format_datetime(datetime(2000, 1, 1))  # noqa: DTZ001 - an HTTP date in "-0000"
+    assert retry_after({"retry-after": "7"}) == 7.0
+    assert 25 < (retry_after({"retry-after": later}) or 0) <= 30
+    assert retry_after({"retry-after": naive}) == 0.0
+    assert retry_after({"retry-after": "soon"}) is None
+    assert retry_after({}) is None
+    error = translate_error(status_error(429, {"Retry-After": "3"}))
+    assert isinstance(error, RateLimitError)
+    assert error.retry_after == 3.0
+    unavailable = translate_error(status_error(503))
+    assert isinstance(unavailable, ServerUnavailableError)
+    assert unavailable.retry_after is None
+
+
+async def test_failed_http_replies_explain_generic_internal_errors() -> None:
+    request = httpx2.Request("POST", "https://example.com/mcp")
+
+    def reply(status: int, **headers: str) -> httpx2.Response:
+        return httpx2.Response(status, request=request, headers=headers)
+
+    async def overloaded() -> None:
+        await record_http_failure(reply(200))
+        await record_http_failure(reply(503, **{"Retry-After": "2"}))
+        raise MCPError(types.INTERNAL_ERROR, "Server returned an error response")
+
+    async def rejected() -> None:
+        await record_http_failure(reply(401))
+        raise MCPError(types.INTERNAL_ERROR, "Server returned an error response")
+
+    async def broken() -> None:
+        await record_http_failure(reply(200))
+        raise MCPError(types.INTERNAL_ERROR, "oops")
+
+    with pytest.raises(ServerUnavailableError) as raised:
+        await translated(overloaded())
+    assert raised.value.retry_after == 2.0
+    with pytest.raises(AuthenticationError):
+        await translated(rejected())
+    with pytest.raises(ServerError):
+        await translated(broken())
+    await record_http_failure(reply(503))

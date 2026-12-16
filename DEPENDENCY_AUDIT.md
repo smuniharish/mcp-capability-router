@@ -1,86 +1,92 @@
 # Dependency audit
 
-**Source:** PyPI JSON release metadata (`https://pypi.org/pypi/<package>/json`) and
-the official release notes of each package. Only stable, non-yanked releases are
-considered. The repository supports Python 3.12–3.14.
+**Checked 2026-12-16:** PyPI JSON release metadata
+(`https://pypi.org/pypi/<package>/json`) and the configured PyTorch CPU wheel
+index. Direct requirements use stable, non-yanked releases that support
+Python 3.12–3.14.
 
 Every declared build, core, extra, and dependency-group requirement has the latest
-stable PyPI release as its lower bound, and the lock selects that release. The CI
-`lowest-direct` job installs exactly these floors and runs the full test suite.
+stable release on its configured index as its lower bound. Build isolation
+resolves `uv-build` separately; the lock selects the listed versions for the
+other requirements.
+The CI `lowest-direct` job tests the runtime dependency floors.
 
 | Class | Package | Requirement floor | Locked | Latest stable | Result |
 | --- | --- | ---: | ---: | ---: | --- |
-| Build | [uv-build](https://pypi.org/project/uv-build/) | 0.13.12 | 0.13.12 | 0.13.12 | Current |
+| Build | [uv-build](https://pypi.org/project/uv-build/) | 0.13.16 | Build isolation | 0.13.16 | Current |
 | Core | [aiolimiter](https://pypi.org/project/aiolimiter/) | 1.3.0 | 1.3.0 | 1.3.0 | Current |
 | Core | [anyio](https://pypi.org/project/anyio/) | 4.16.0 | 4.16.0 | 4.16.0 | Current |
-| Core, Codemode extra | [fastmcp](https://pypi.org/project/fastmcp/) | 4.2.6 | 4.2.6 | 4.2.6 | Current |
-| Core | [httpx2](https://pypi.org/project/httpx2/) | 2.17.1 | 2.17.1 | 2.17.1 | Current |
+| Core, Codemode extra | [fastmcp](https://pypi.org/project/fastmcp/) | 4.2.10 | 4.2.10 | 4.2.10 | Current |
+| Core | [httpx2](https://pypi.org/project/httpx2/) | 2.18.1 | 2.18.1 | 2.18.1 | Current |
 | Core | [mcp](https://pypi.org/project/mcp/) | 2.3.0 | 2.3.0 | 2.3.0 | Current |
-| Core | [opentelemetry-api](https://pypi.org/project/opentelemetry-api/) | 1.45.3 | 1.45.3 | 1.45.3 | Current |
+| Core | [opentelemetry-api](https://pypi.org/project/opentelemetry-api/) | 1.46.1 | 1.46.1 | 1.46.1 | Current |
 | Core | [pydantic](https://pypi.org/project/pydantic/) | 2.14.4 | 2.14.4 | 2.14.4 | Current |
 | Core, Redis extra | [purgatory](https://pypi.org/project/purgatory/) | 3.0.2 | 3.0.2 | 3.0.2 | Current |
-| Core, Otel extra | [refresh-engine](https://pypi.org/project/refresh-engine/) | 2.0.0 | 2.0.0 | 2.0.0 | Current |
-| Core | [retrievalloom](https://pypi.org/project/retrievalloom/) | 1.0.0 | 1.0.0 | 1.0.0 | Current |
+| Core, Otel extra | [refresh-engine](https://pypi.org/project/refresh-engine/) | 3.0.0 | 3.0.0 | 3.0.0 | Current |
+| Core | [retrievalloom](https://pypi.org/project/retrievalloom/) | 1.1.0 | 1.1.0 | 1.1.0 | Current |
 | Core | [tenacity](https://pypi.org/project/tenacity/) | 9.2.1 | 9.2.1 | 9.2.1 | Current |
-| Langchain extra | [langchain](https://pypi.org/project/langchain/) | 1.5.2 | 1.5.2 | 1.5.2 | Current |
-| Langchain extra | [langchain-core](https://pypi.org/project/langchain-core/) | 1.8.5 | 1.8.5 | 1.8.5 | Current |
-| Otel extra, Test group | [opentelemetry-sdk](https://pypi.org/project/opentelemetry-sdk/) | 1.45.3 | 1.45.3 | 1.45.3 | Current |
+| Langchain extra | [langchain](https://pypi.org/project/langchain/) | 1.7.0 | 1.7.0 | 1.7.0 | Current |
+| Langchain extra | [langchain-core](https://pypi.org/project/langchain-core/) | 1.9.5 | 1.9.5 | 1.9.5 | Current |
+| Otel extra, Test group | [opentelemetry-sdk](https://pypi.org/project/opentelemetry-sdk/) | 1.46.1 | 1.46.1 | 1.46.1 | Current |
 | Test group | [coverage](https://pypi.org/project/coverage/) | 7.18.0 | 7.18.0 | 7.18.0 | Current |
-| Test group | [hypothesis](https://pypi.org/project/hypothesis/) | 6.170.27 | 6.170.27 | 6.170.27 | Current |
+| Test group | [hypothesis](https://pypi.org/project/hypothesis/) | 6.177.0 | 6.177.0 | 6.177.0 | Current |
 | Test group | [pytest](https://pypi.org/project/pytest/) | 9.2.0 | 9.2.0 | 9.2.0 | Current |
 | Test group | [pytest-asyncio](https://pypi.org/project/pytest-asyncio/) | 1.5.0 | 1.5.0 | 1.5.0 | Current |
 | Test group | [pytest-cov](https://pypi.org/project/pytest-cov/) | 7.1.0 | 7.1.0 | 7.1.0 | Current |
 | Test group | [pytest-timeout](https://pypi.org/project/pytest-timeout/) | 2.4.0 | 2.4.0 | 2.4.0 | Current |
 | Test group | [skills-ref](https://pypi.org/project/skills-ref/) | 0.1.1 | 0.1.1 | 0.1.1 | Current |
-| Lint group | [ruff](https://pypi.org/project/ruff/) | 0.17.6 | 0.17.6 | 0.17.6 | Current |
-| Types group | [pyrefly](https://pypi.org/project/pyrefly/) | 1.5.2 | 1.5.2 | 1.5.2 | Current |
+| Lint group | [ruff](https://pypi.org/project/ruff/) | 0.17.7 | 0.17.7 | 0.17.7 | Current |
+| Types group | [pyrefly](https://pypi.org/project/pyrefly/) | 1.5.3 | 1.5.3 | 1.5.3 | Current |
 | Docs group | [griffe-pydantic](https://pypi.org/project/griffe-pydantic/) | 1.3.2 | 1.3.2 | 1.3.2 | Current |
 | Docs group | [mkdocstrings-python](https://pypi.org/project/mkdocstrings-python/) | 2.0.11 | 2.0.11 | 2.0.11 | Current |
-| Docs group | [zensical](https://pypi.org/project/zensical/) | 0.1.5 | 0.1.5 | 0.1.5 | Current |
+| Docs group | [zensical](https://pypi.org/project/zensical/) | 0.1.6 | 0.1.6 | 0.1.6 | Current |
 | Examples group | [asyncpg](https://pypi.org/project/asyncpg/) | 0.32.0 | 0.32.0 | 0.32.0 | Current |
-| Examples group | [langchain-openai](https://pypi.org/project/langchain-openai/) | 1.8.5 | 1.8.5 | 1.8.5 | Current |
-| Examples group | [langgraph](https://pypi.org/project/langgraph/) | 1.2.25 | 1.2.25 | 1.2.25 | Current |
+| Examples group | [langchain-openai](https://pypi.org/project/langchain-openai/) | 1.8.10 | 1.8.10 | 1.8.10 | Current |
+| Examples group | [langgraph](https://pypi.org/project/langgraph/) | 1.3.4 | 1.3.4 | 1.3.4 | Current |
 | Examples group | [langgraph-swarm](https://pypi.org/project/langgraph-swarm/) | 0.1.0 | 0.1.0 | 0.1.0 | Current |
-| Examples group | [openai](https://pypi.org/project/openai/) | 3.63.0 | 3.63.0 | 3.63.0 | Current |
-| Examples group | [opentelemetry-exporter-otlp-proto-grpc](https://pypi.org/project/opentelemetry-exporter-otlp-proto-grpc/) | 1.45.3 | 1.45.3 | 1.45.3 | Current |
-| Examples group | [prometheus-client](https://pypi.org/project/prometheus-client/) | 0.26.0 | 0.26.0 | 0.26.0 | Current |
+| Examples group | [openai](https://pypi.org/project/openai/) | 3.71.0 | 3.71.0 | 3.71.0 | Current |
+| Examples group | [opentelemetry-exporter-otlp-proto-grpc](https://pypi.org/project/opentelemetry-exporter-otlp-proto-grpc/) | 1.46.1 | 1.46.1 | 1.46.1 | Current |
+| Examples group | [prometheus-client](https://pypi.org/project/prometheus-client/) | 0.27.0 | 0.27.0 | 0.27.0 | Current |
 | Package group | [twine](https://pypi.org/project/twine/) | 7.0.0 | 7.0.0 | 7.0.0 | Current |
 | Audit group | [pip-audit](https://pypi.org/project/pip-audit/) | 2.10.1 | 2.10.1 | 2.10.1 | Current |
 | Models group | [sentence-transformers](https://pypi.org/project/sentence-transformers/) | 6.3.0 | 6.3.0 | 6.3.0 | Current |
-| Models group | [torch](https://pypi.org/project/torch/) | 2.15.0 | 2.15.0+cpu | 2.15.0 | Current† |
+| Models group | [torch](https://pypi.org/project/torch/) | 2.16.0 | 2.16.0+cpu | 2.16.0+cpu | Current† |
 
-† The `models` group uses the official PyTorch CPU wheel index. `2.15.0+cpu` is
-the CPU build of PyPI's `2.15.0` release. The security workflow removes the local
-`+cpu` suffix when submitting that locked version to pip-audit, which looks up
-advisories against PyPI.
+† The `models` group uses the official PyTorch CPU wheel index rather than PyPI.
+Its latest stable release is `2.16.0+cpu`; the Windows lock selects that CPU
+variant. The security workflow removes the local `+cpu` suffix when submitting
+the locked version to pip-audit for its OSV lookup.
+
+Transitive dependencies resolve to compatible versions across the supported
+interpreters. The stable OpenTelemetry SDK and exporter explicitly require the
+`0.67b1` releases of `opentelemetry-semantic-conventions` and
+`opentelemetry-exporter-otlp-common`, respectively.
 
 ### Deep Agents is not a managed integration
 
 Deep Agents is not part of any extra, dependency group, example, or lockfile
-entry, and the project does not claim to support it. Deep Agents 0.7.44, the
+entry, and the project does not claim to support it. Deep Agents 0.7.53, the
 latest release, requires `langchain-google-genai>=4.4.3,<5`; `langchain-google-genai`
-4.5.4 requires `google-genai>=3.3.0`; and `google-genai` 3.7.0 requires
-`tenacity>=8.2.3,<9.2.0`, while `refresh-engine` 2.0.0 and this package's
+4.6.0 requires `google-genai>=3.7.0`; and `google-genai` 3.10.0 requires
+`tenacity>=8.2.3,<9.2.0`, while `refresh-engine` 3.0.0 and this package's
 `resilience` module require `tenacity>=9.2.1`. With current
 stable metadata these requirements cannot be satisfied together, and the project
 does not override upstream dependency metadata. Every managed extra and group
 resolves in one lockfile.
 
-`pip-audit --strict --disable-pip --no-deps` found no known vulnerabilities in
-the exported runtime requirements or in the managed development requirements.
-The core environment and each extra (`langchain`, `codemode`, `otel`, `redis`,
-`all`) pass `uv pip check` when installed independently, and so does the
-environment with every extra and dependency group.
+The exported runtime requirements passed `pip-audit` against PyPI, and the full
+extras-and-groups export passed `pip-audit` against OSV, including the torch
+version from the CPU wheel index. Neither audit found known vulnerabilities.
+`uv pip check` passed with every extra and dependency group installed.
 
 ### Compatibility review
 
-- **FastMCP 4.2.6, mcp 2.3.0:** the router uses the FastMCP client, its transforms,
-  server, and code mode, and the MCP SDK's OpenTelemetry spans; the full suite, the
-  examples, and a live OTLP export to Jaeger pass.
-- **refresh-engine 2.0.0 and RetrievalLoom 1.0.0:** the runtime passes their
-  configuration objects through `RuntimeConfig` and `LoomRetrieverConfig`; the
-  Redis, PostgreSQL, and Qdrant examples pass against live services.
-- **LangChain 1.5, LangGraph 1.2.25, OpenAI 3.63.0:** the managed agent examples
-  pass against an OpenAI-compatible endpoint.
-- **Zensical 0.1.5, mkdocstrings-python 2.0.11, griffe-pydantic 1.3.2:** the strict
+- **FastMCP 4.2.10, mcp 2.3.0:** tests cover the FastMCP client, transforms, server,
+  code mode, and the MCP SDK's OpenTelemetry spans.
+- **refresh-engine 3.0.0 and RetrievalLoom 1.1.0:** the runtime integrates the
+  operation-context, measurement, scheduler-configuration, and state-change APIs;
+  live examples cover Redis, PostgreSQL, and Qdrant.
+- **LangChain 1.7.0, LangGraph 1.3.4, OpenAI 3.71.0:** tests cover LangChain and
+  LangGraph integrations; the OpenAI examples require a live endpoint.
+- **Zensical 0.1.6, mkdocstrings-python 2.0.11, griffe-pydantic 1.3.2:** the strict
   documentation build and link validation pass.

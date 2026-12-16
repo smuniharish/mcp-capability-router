@@ -1,10 +1,12 @@
 # Resilience
 
 Every server operation (`connect`, `discover`, `call_tool`, `read_resource`,
-`get_prompt`) runs through one pipeline, outermost first:
+`get_prompt`) runs through one pipeline, outermost first, all within the policy's
+optional `deadline` (the whole operation's budget):
 
 1. the concurrency limits: `RuntimeConfig.max_concurrency` (16) across all servers,
-   and the policy's per-server `max_concurrency`, if set;
+   and the policy's per-server `max_concurrency`, if set, waited for within
+   `queue_timeout`;
 2. the `interceptors`, in order, once per operation;
 3. the circuit breaker of the server and operation (purgatory);
 4. the `retry` policy (tenacity);
@@ -50,6 +52,10 @@ runtime = MCPRuntime(
   IDs. Its `exclude` list is checked before the router's classification.
 - A timeout raises the built-in `TimeoutError` with a note naming the operation and
   server. Waiting for the rate limit does not count toward the timeout.
+- `deadline` bounds a whole operation, including slot waits and every retry. Use it
+  when a framework (LangChain tools, the gateway) makes the call, so it cannot be
+  wrapped in `asyncio.timeout`. Its expiry is not retried and does not count toward
+  the circuit.
 
 ## Classification
 

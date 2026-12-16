@@ -16,7 +16,6 @@ import json
 import sqlite3
 import tempfile
 from collections.abc import Iterable, Mapping, Sequence
-from collections.abc import Set as AbstractSet
 from datetime import datetime
 from pathlib import Path
 from types import MappingProxyType
@@ -26,6 +25,7 @@ from common import capability_from_json, capability_to_json, crm_server
 from refresh_engine import (
     ResourceFingerprint,
     ResourceState,
+    StateChanges,
     StateStore,
     StateStoreError,
     StateTransaction,
@@ -190,9 +190,7 @@ class SQLiteTransaction(StateTransaction):
         super().__init__()
         self._database = database
 
-    async def apply_changes(
-        self, puts: Mapping[str, ResourceState], deletes: AbstractSet[str], /
-    ) -> None:
+    async def apply_changes(self, changes: StateChanges, /) -> None:
         rows = [
             {
                 "resource_id": state.resource_id,
@@ -208,13 +206,13 @@ class SQLiteTransaction(StateTransaction):
                 ),
                 "refreshed_at": state.refreshed_at.isoformat(),
             }
-            for state in puts.values()
+            for state in changes.puts.values()
         ]
         try:
             await self._database.apply(
                 (
                     "DELETE FROM refresh_state WHERE resource_id = :resource_id",
-                    [{"resource_id": resource_id} for resource_id in sorted(deletes)],
+                    [{"resource_id": resource_id} for resource_id in sorted(changes.deletes)],
                 ),
                 (
                     "INSERT OR REPLACE INTO refresh_state"

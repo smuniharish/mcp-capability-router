@@ -110,10 +110,12 @@ class OperationPipeline:
     """Runs server operations through every resilience stage.
 
     The stages wrap each other in this order, outermost first: the concurrency
-    limit of the server, the runtime-wide concurrency limit, the interceptors
-    (led by the tracing interceptor of the tracing mode), the circuit breaker of
-    the server and operation, the retry policy, and, for every attempt, the rate
-    limiter and the timeout. Every operation also records metrics.
+    limit of the server and the runtime-wide concurrency limit, both waited for
+    within the queue timeout, the interceptors (led by the tracing interceptor of
+    the tracing mode), the circuit breaker of the server and operation, the retry
+    policy, and, for every attempt, the rate limiter and the timeout. The deadline
+    of the policy bounds all of them together. Every operation also records
+    metrics, including the time it waited for its slots.
     """
 
     def __init__(self, config: RuntimeConfig) -> None:
@@ -180,18 +182,30 @@ class OperationPipeline:
             state = _ServerState.create(self._policy)
         started = time.perf_counter()
         outcome = "failure"
+        queued = True
+        deadline = asyncio.timeout(state.policy.deadline)
         try:
-            limit = state.semaphore if state.semaphore is not None else contextlib.nullcontext()
             # FastMCP's own spans, in-process servers included, would repeat the
             # router's span; the trace context still reaches the server.
             scope = (
                 suppress_fastmcp_telemetry() if self._suppress_fastmcp else contextlib.nullcontext()
             )
             with scope:
-                async with limit, self._semaphore:
+                async with deadline, contextlib.AsyncExitStack() as slots:
+                    await self._acquire(state, context, slots)
+                    queued = False
                     result = await self._intercept(state, context, action)
         except CircuitOpenError:
             outcome = "rejected"
+            raise
+        except TimeoutError as error:
+            if queued:
+                outcome = "rejected"
+            if deadline.expired():
+                error.add_note(
+                    f"{context.operation} on server {context.server_id!r} exceeded "
+                    f"the deadline of {state.policy.deadline}s"
+                )
             raise
         except asyncio.CancelledError:
             outcome = "cancelled"
@@ -211,6 +225,34 @@ class OperationPipeline:
                 metrics.OPERATION_DURATION,
                 time.perf_counter() - started,
                 attributes,
+            )
+
+    async def _acquire(
+        self,
+        state: _ServerState,
+        context: OperationContext,
+        slots: contextlib.AsyncExitStack,
+    ) -> None:
+        """Take the slots of the server and of the runtime, within the queue timeout."""
+        started = time.perf_counter()
+        timeout = state.policy.queue_timeout
+        try:
+            async with asyncio.timeout(timeout):
+                if state.semaphore is not None:
+                    await slots.enter_async_context(state.semaphore)
+                await slots.enter_async_context(self._semaphore)
+        except TimeoutError as error:
+            error.add_note(
+                f"{context.operation} on server {context.server_id!r} waited longer "
+                f"than the queue timeout of {timeout}s for a free slot"
+            )
+            raise
+        finally:
+            await metrics.observe(
+                self._metrics,
+                metrics.QUEUE_WAIT,
+                time.perf_counter() - started,
+                {"server_id": context.server_id, "operation": str(context.operation)},
             )
 
     async def health(self, server_id: str) -> HealthState:

@@ -6,18 +6,20 @@ policy to every server and accepts a replacement per server.
 
 `is_retryable` is the retry predicate that the documentation recommends: only
 connection failures, timeouts, rate limits, and unavailable servers are worth
-retrying. The circuit breaker of a server counts those failures and unrecognized
-exceptions; any other failure proves that the server answered, so it never opens
-a circuit.
+retrying, and `RetryAfterWait` waits as long as a throttling server asks. The
+circuit breaker of a server counts those failures and unrecognized exceptions; any
+other failure proves that the server answered, so it never opens a circuit.
 """
 
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 from aiolimiter import AsyncLimiter
 from purgatory import AsyncCircuitBreakerFactory
 from tenacity import AsyncRetrying
+from tenacity.wait import wait_base
 
 from ._internal.model import Flag, FrozenModel, PositiveInt, PositiveSeconds
 from .errors import (
@@ -38,6 +40,9 @@ from .errors import (
     ServerUnavailableError,
     ToolExecutionError,
 )
+
+if TYPE_CHECKING:
+    from tenacity import RetryCallState
 
 
 class FailureCategory(StrEnum):
@@ -162,6 +167,41 @@ def is_retryable(error: BaseException) -> bool:
     return categorize_failure(error) in TRANSIENT_FAILURES
 
 
+class RetryAfterWait(wait_base):
+    """A `tenacity` wait that honors the `Retry-After` header of a throttling server.
+
+    After a `RateLimitError` or a `ServerUnavailableError` whose server named a
+    delay, it waits that long, up to `max_delay`; after any other failure, it waits
+    as `fallback` does:
+
+    ```python
+    from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt
+    from tenacity import wait_exponential_jitter
+
+    retry = AsyncRetrying(
+        stop=stop_after_attempt(3),
+        wait=RetryAfterWait(wait_exponential_jitter(multiplier=0.2, max=5)),
+        retry=retry_if_exception(is_retryable),
+    )
+    ```
+    """
+
+    def __init__(self, fallback: wait_base, *, max_delay: float = 60.0) -> None:
+        """Wait as the server asks, up to `max_delay` seconds, or as `fallback` does."""
+        self.fallback = fallback
+        self.max_delay = max_delay
+
+    def __call__(self, retry_state: RetryCallState) -> float:
+        """Return the seconds to wait before the next attempt."""
+        outcome = retry_state.outcome
+        error = outcome.exception() if outcome is not None and outcome.failed else None
+        if isinstance(error, RateLimitError | ServerUnavailableError) and (
+            error.retry_after is not None
+        ):
+            return min(error.retry_after, self.max_delay)
+        return self.fallback(retry_state)
+
+
 class ResiliencePolicy(FrozenModel):
     """How the operations on a server are protected.
 
@@ -205,3 +245,20 @@ class ResiliencePolicy(FrozenModel):
     max_concurrency: PositiveInt | None = None
     """The maximum number of operations that run at the same time on one server,
     within the runtime-wide limit; unlimited when `None`."""
+
+    queue_timeout: PositiveSeconds | None = None
+    """How long, in seconds, an operation may wait for a free slot under the
+    server's and the runtime-wide concurrency limits before it fails with
+    `TimeoutError`; it waits as long as it takes when `None`. The wait is not part
+    of `operation_timeout`, and the server is never called, so the failure does not
+    count toward its circuit breaker."""
+
+    deadline: PositiveSeconds | None = None
+    """The time budget of a whole operation, in seconds: the wait for its slots, its
+    interceptors, every attempt, and the waits between retries; none when `None`. An
+    operation that runs out of it is cancelled and raises `TimeoutError`, with a note
+    that names the operation and the server. The caller's budget ran out rather than
+    the server failing, so the expiry is not retried and does not count toward the
+    circuit breaker. It bounds operations that a framework runs on the caller's
+    behalf, such as LangChain tools and gateway calls, which the caller cannot wrap in
+    `asyncio.timeout`."""

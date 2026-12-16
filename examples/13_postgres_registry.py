@@ -19,7 +19,6 @@ import asyncio
 import json
 import os
 from collections.abc import Iterable, Mapping, Sequence
-from collections.abc import Set as AbstractSet
 from types import MappingProxyType
 
 import asyncpg
@@ -27,6 +26,7 @@ from common import billing_server, capability_from_json, capability_to_json
 from refresh_engine import (
     ResourceFingerprint,
     ResourceState,
+    StateChanges,
     StateStore,
     StateStoreError,
     StateTransaction,
@@ -169,9 +169,7 @@ class PostgresTransaction(StateTransaction):
         self._pool = pool
         self._server_id = server_id
 
-    async def apply_changes(
-        self, puts: Mapping[str, ResourceState], deletes: AbstractSet[str], /
-    ) -> None:
+    async def apply_changes(self, changes: StateChanges, /) -> None:
         rows = [
             (
                 self._server_id,
@@ -188,7 +186,7 @@ class PostgresTransaction(StateTransaction):
                 ),
                 state.refreshed_at,
             )
-            for state in puts.values()
+            for state in changes.puts.values()
         ]
         try:
             async with self._pool.acquire() as connection, connection.transaction():
@@ -196,7 +194,7 @@ class PostgresTransaction(StateTransaction):
                     "DELETE FROM mcp_refresh_state"
                     " WHERE server_id = $1 AND resource_id = ANY($2::text[])",
                     self._server_id,
-                    sorted(deletes),
+                    sorted(changes.deletes),
                 )
                 await connection.executemany(
                     "INSERT INTO mcp_refresh_state VALUES ($1, $2, $3, $4)"

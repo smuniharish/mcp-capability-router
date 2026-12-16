@@ -7,8 +7,8 @@ import pytest
 from aiolimiter import AsyncLimiter
 from purgatory import AsyncCircuitBreakerFactory
 from pydantic import ValidationError
-from refresh_engine import RefreshRequest, RefreshResult, RefreshStatus
-from tenacity import AsyncRetrying, stop_after_attempt
+from refresh_engine import RefreshIssue, RefreshPhase, RefreshRequest, RefreshResult, RefreshStatus
+from tenacity import AsyncRetrying, RetryCallState, stop_after_attempt, wait_fixed
 
 from mcp_capability_router import (
     AuthenticationError,
@@ -32,6 +32,7 @@ from mcp_capability_router import (
     Resource,
     ResourceReadError,
     RetrieveRequest,
+    RetryAfterWait,
     RuntimeClosedError,
     ServerConnectionError,
     ServerError,
@@ -62,6 +63,7 @@ def failed_result() -> RefreshResult:
         started_at=now,
         completed_at=now,
         duration=0.0,
+        errors=(RefreshIssue(phase=RefreshPhase.EXECUTION, message="failed"),),
     )
 
 
@@ -244,6 +246,21 @@ class TestFailureClassification:
     def test_retryable(self, error: Exception) -> None:
         assert is_retryable(error) is True
 
+    def test_waits_as_long_as_the_server_asks(self) -> None:
+        wait = RetryAfterWait(wait_fixed(1.5), max_delay=10)
+
+        def after(error: BaseException | None) -> RetryCallState:
+            state = RetryCallState(AsyncRetrying(), None, (), {})
+            if error is not None:
+                state.set_exception((type(error), error, None))
+            return state
+
+        assert wait(after(RateLimitError("slow down", retry_after=4))) == 4
+        assert wait(after(ServerUnavailableError(retry_after=90))) == 10
+        assert wait(after(ServerUnavailableError())) == 1.5
+        assert wait(after(TimeoutError())) == 1.5
+        assert wait(after(None)) == 1.5
+
 
 class TestResiliencePolicy:
     def test_defaults_protect_nothing_beyond_circuits(self) -> None:
@@ -288,6 +305,8 @@ class TestResiliencePolicy:
             {"max_concurrency": 0},
             {"max_concurrency": True},
             {"max_concurrency": 2.5},
+            {"queue_timeout": 0},
+            {"deadline": 0},
             {"unknown": 1},
         ],
     )

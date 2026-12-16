@@ -6,9 +6,8 @@ from typing import TYPE_CHECKING
 
 from refresh_engine import (
     DiscoveryResult,
-    PlanAction,
     RefreshOperation,
-    RefreshRequest,
+    RefreshOperationContext,
     Resource,
     ResourceSnapshot,
     ResourceSource,
@@ -95,20 +94,12 @@ class RegistryOperation(RefreshOperation):
         self._registry = registry
         self._forget = forget
 
-    async def __call__(
-        self,
-        resource: Resource,
-        snapshot: ResourceSnapshot | None,
-        action: PlanAction,
-        _request: RefreshRequest,
-        /,
-    ) -> None:
-        """Store or remove the capability of `resource`."""
-        if action is PlanAction.DELETE:
-            await self._registry.remove(resource.resource_id)
-            await self._forget((resource.resource_id,))
-            return
+    async def __call__(self, context: RefreshOperationContext, /) -> None:
+        """Store the snapshot, or remove the capability for a deletion."""
+        snapshot = context.snapshot
         if snapshot is None:
-            msg = f"refresh of {resource.resource_id!r} received no snapshot"
-            raise RuntimeError(msg)
-        await self._registry.upsert_many((snapshot.content,))
+            resource_id = context.resource.resource_id
+            await self._registry.remove(resource_id)
+            await self._forget((resource_id,))
+        else:
+            await self._registry.upsert_many((snapshot.content,))

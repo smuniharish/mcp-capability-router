@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from refresh_engine import MetricsSink
+from refresh_engine import MetricMeasurement, MetricsSink
 
 from .translation import redact_secrets
 
@@ -16,6 +16,7 @@ logger = logging.getLogger("mcp_capability_router")
 
 OPERATIONS = "mcp_capability_router.operations"
 OPERATION_DURATION = "mcp_capability_router.operation.duration"
+QUEUE_WAIT = "mcp_capability_router.operation.queue_wait"
 RETRIES = "mcp_capability_router.retries"
 CIRCUIT_TRANSITIONS = "mcp_capability_router.circuit.transitions"
 
@@ -27,7 +28,7 @@ async def increment(
     if sink is None:
         return
     try:
-        await sink.increment(name, value, attributes)
+        await sink.increment(MetricMeasurement(name=name, value=value, attributes=attributes))
     except Exception as error:
         logger.error("Metrics sink failed to record %s: %s", name, redact_secrets(str(error)))
 
@@ -39,7 +40,7 @@ async def observe(
     if sink is None:
         return
     try:
-        await sink.observe(name, value, attributes)
+        await sink.observe(MetricMeasurement(name=name, value=value, attributes=attributes))
     except Exception as error:
         logger.error("Metrics sink failed to record %s: %s", name, redact_secrets(str(error)))
 
@@ -52,25 +53,23 @@ class ServerScopedSink(MetricsSink):
         self._sink = sink
         self._server_id = server_id
 
-    async def increment(
-        self,
-        name: str,
-        value: int = 1,
-        attributes: Mapping[str, str] | None = None,
-        /,
-    ) -> None:
-        """Add `value` to the counter `name`."""
-        await increment(self._sink, name, value, self._scoped(attributes))
+    async def increment(self, measurement: MetricMeasurement[int], /) -> None:
+        """Add a server label to the counter measurement."""
+        await increment(
+            self._sink,
+            measurement.name,
+            measurement.value,
+            self._scoped(measurement.attributes),
+        )
 
-    async def observe(
-        self,
-        name: str,
-        value: float,
-        attributes: Mapping[str, str] | None = None,
-        /,
-    ) -> None:
-        """Record one observation of `value` for the metric `name`."""
-        await observe(self._sink, name, value, self._scoped(attributes))
+    async def observe(self, measurement: MetricMeasurement[float], /) -> None:
+        """Add a server label to the observation measurement."""
+        await observe(
+            self._sink,
+            measurement.name,
+            measurement.value,
+            self._scoped(measurement.attributes),
+        )
 
     def _scoped(self, attributes: Mapping[str, str] | None) -> dict[str, str]:
         return {**(attributes or {}), "server_id": self._server_id}

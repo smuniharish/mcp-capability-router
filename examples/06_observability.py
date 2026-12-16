@@ -9,11 +9,10 @@ server. A sink subclasses `refresh_engine.MetricsSink` and implements the async
 
 import asyncio
 import contextlib
-from collections.abc import Mapping
 
 from common import billing_server, crm_server
 from prometheus_client import CollectorRegistry, Counter, Histogram, generate_latest
-from refresh_engine import InMemoryMetrics, MetricsSink
+from refresh_engine import InMemoryMetrics, MetricMeasurement, MetricsSink
 
 from mcp_capability_router import (
     CapabilityRequest,
@@ -38,25 +37,31 @@ class PrometheusSink(MetricsSink):
     def _name(name: str) -> str:
         return name.replace(".", "_")
 
-    async def increment(
-        self, name: str, value: int = 1, attributes: Mapping[str, str] | None = None, /
-    ) -> None:
-        labels = dict(sorted((attributes or {}).items()))
-        counter = self._counters.get(name)
+    async def increment(self, measurement: MetricMeasurement[int], /) -> None:
+        labels = dict(sorted(measurement.attributes.items()))
+        counter = self._counters.get(measurement.name)
         if counter is None:
-            counter = Counter(self._name(name), name, list(labels), registry=self._registry)
-            self._counters[name] = counter
-        counter.labels(**labels).inc(value)
+            counter = Counter(
+                self._name(measurement.name),
+                measurement.name,
+                list(labels),
+                registry=self._registry,
+            )
+            self._counters[measurement.name] = counter
+        counter.labels(**labels).inc(measurement.value)
 
-    async def observe(
-        self, name: str, value: float, attributes: Mapping[str, str] | None = None, /
-    ) -> None:
-        labels = dict(sorted((attributes or {}).items()))
-        histogram = self._histograms.get(name)
+    async def observe(self, measurement: MetricMeasurement[float], /) -> None:
+        labels = dict(sorted(measurement.attributes.items()))
+        histogram = self._histograms.get(measurement.name)
         if histogram is None:
-            histogram = Histogram(self._name(name), name, list(labels), registry=self._registry)
-            self._histograms[name] = histogram
-        histogram.labels(**labels).observe(value)
+            histogram = Histogram(
+                self._name(measurement.name),
+                measurement.name,
+                list(labels),
+                registry=self._registry,
+            )
+            self._histograms[measurement.name] = histogram
+        histogram.labels(**labels).observe(measurement.value)
 
 
 class Fanout(MetricsSink):
@@ -65,17 +70,13 @@ class Fanout(MetricsSink):
     def __init__(self, *sinks: MetricsSink) -> None:
         self._sinks = sinks
 
-    async def increment(
-        self, name: str, value: int = 1, attributes: Mapping[str, str] | None = None, /
-    ) -> None:
+    async def increment(self, measurement: MetricMeasurement[int], /) -> None:
         for sink in self._sinks:
-            await sink.increment(name, value, attributes)
+            await sink.increment(measurement)
 
-    async def observe(
-        self, name: str, value: float, attributes: Mapping[str, str] | None = None, /
-    ) -> None:
+    async def observe(self, measurement: MetricMeasurement[float], /) -> None:
         for sink in self._sinks:
-            await sink.observe(name, value, attributes)
+            await sink.observe(measurement)
 
 
 async def main() -> None:

@@ -89,11 +89,31 @@ class AuthorizationError(ServerError):
 
 
 class ServerUnavailableError(ServerError):
-    """The server is temporarily unable to handle requests."""
+    """The server is temporarily unable to handle requests.
+
+    Attributes:
+        retry_after: The seconds that the server asked the client to wait before
+            retrying, from its `Retry-After` header; `None` when it named none.
+    """
+
+    def __init__(self, message: str = "", *, retry_after: float | None = None) -> None:
+        """Create the error, with the delay that the server asked for."""
+        super().__init__(message)
+        self.retry_after = retry_after
 
 
 class RateLimitError(ServerError):
-    """The server throttled the client."""
+    """The server throttled the client.
+
+    Attributes:
+        retry_after: The seconds that the server asked the client to wait before
+            retrying, from its `Retry-After` header; `None` when it named none.
+    """
+
+    def __init__(self, message: str = "", *, retry_after: float | None = None) -> None:
+        """Create the error, with the delay that the server asked for."""
+        super().__init__(message)
+        self.retry_after = retry_after
 
 
 class ProtocolError(ServerError):

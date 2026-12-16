@@ -274,6 +274,6 @@ boundary.
 [Extending](extending.md). `RuntimeConfig.metrics` receives operation and refresh
 metrics; see [Observability](observability.md). `ResiliencePolicy` sets
 `operation_timeout`, `retry`, `retry_unsafe_tools`, `rate_limiter`,
-`circuit_breaker`, and `max_concurrency`, for the runtime in `RuntimeConfig.resilience`
+`circuit_breaker`, `max_concurrency`, `queue_timeout`, and `deadline`, for the runtime in `RuntimeConfig.resilience`
 or for one server in `RegisterServerRequest.resilience`; see
 [Resilience](resilience.md).

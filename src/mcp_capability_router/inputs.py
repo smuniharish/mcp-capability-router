@@ -22,7 +22,7 @@ from .refresh import RefreshPolicy
 from .resilience import ResiliencePolicy
 
 type CapabilityFilter = Callable[[Capability], bool]
-"""Decides whether a capability may be retrieved."""
+"""Decides whether a capability is kept, or may be retrieved."""
 
 type ToolFilter = Callable[[Tool], bool]
 """Decides whether a tool may be routed."""
@@ -84,6 +84,14 @@ class RegisterServerRequest(FrozenModel):
 
     resilience: ResiliencePolicy | None = None
     """The resilience policy of the server; the runtime's when `None`."""
+
+    capability_filter: CapabilityFilter | None = None
+    """Decides which of the server's capabilities the runtime keeps; all of them
+    when `None`. The others are left out of every refresh, so they are never
+    stored, retrieved, routed, or executed: blocking a tool here removes it for every
+    caller, which a per-request `where` cannot. For example,
+    `lambda capability: not isinstance(capability, Tool) or capability.read_only`
+    keeps only the tools that declare themselves read-only."""
 
     @model_validator(mode="after")
     def _one_connection(self) -> Self:

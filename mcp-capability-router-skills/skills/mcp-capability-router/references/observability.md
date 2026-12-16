@@ -2,11 +2,11 @@
 
 ## Metrics
 
-Pass a refresh-engine `MetricsSink` subclass with async
-`increment(name, value=1, attributes=None, /)` and
-`observe(name, value, attributes=None, /)`, as `RuntimeConfig(metrics=...)`.
-`refresh_engine.InMemoryMetrics` works for tests; bridge to Prometheus or
-OpenTelemetry with `refresh_engine.otel.OpenTelemetryMetricsSink`.
+Pass a refresh-engine `MetricsSink` subclass with async `increment(measurement, /)`
+and `observe(measurement, /)` methods, as `RuntimeConfig(metrics=...)`.
+Measurements are `MetricMeasurement` objects. `refresh_engine.InMemoryMetrics`
+works for tests; bridge to Prometheus or OpenTelemetry with
+`refresh_engine.otel.OpenTelemetryMetricsSink`.
 
 | Metric | Kind | Attributes |
 | --- | --- | --- |

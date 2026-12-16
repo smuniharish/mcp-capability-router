@@ -7,8 +7,9 @@ import base64
 import contextlib
 import json
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
+import httpx2
 import pytest
 from fastmcp import Client, Context, FastMCP
 from fastmcp.client.client import CallToolResult
@@ -17,10 +18,13 @@ from mcp.client.subscriptions import ResourceUpdated, SubscriptionLost, ToolsLis
 from mcp.shared.exceptions import MCPError
 from pydantic import ValidationError
 from refresh_engine import RefreshMode, RefreshStatus
+from starlette.responses import PlainTextResponse
+from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, wait_fixed
 
 from mcp_capability_router import (
     AdapterPromptRequest,
     AdapterToolRequest,
+    CapabilityNotFoundError,
     CapabilityRequest,
     CapabilityType,
     ExecuteRequest,
@@ -41,16 +45,22 @@ from mcp_capability_router import (
     ResourceTemplate,
     ResourceTemplateRequest,
     RetrieveRequest,
+    RetryAfterWait,
     RuntimeConfig,
     ServerConnectionError,
     ServerRequest,
+    ServerUnavailableError,
+    Tool,
     ToolExecutionError,
+    is_retryable,
 )
 from mcp_capability_router._internal.servers import ServerHandle
 from tests.support import capability_ids, demo_server
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator
+
+    from tenacity import RetryCallState
 
 
 @pytest.fixture
@@ -86,6 +96,55 @@ class TestFastMCPAdapter:
             FastMCPConfig(target=demo_server(), extra=1)  # type: ignore[call-arg]
         with pytest.raises(ValidationError):
             FastMCPConfig(target=42)  # type: ignore[arg-type]
+
+    async def test_http_clients_record_failed_replies(self) -> None:
+        from fastmcp.client.transports import SSETransport, StreamableHttpTransport
+
+        from mcp_capability_router._internal.translation import record_http_failure
+        from mcp_capability_router.adapters import _report_http_failures
+
+        def hooks(client: httpx2.AsyncClient) -> list[Any]:
+            return client.event_hooks["response"]
+
+        transport = FastMCPAdapter(FastMCPConfig(target="https://example.com/mcp")).client.transport
+        assert isinstance(transport, StreamableHttpTransport)
+        factory = cast("Any", transport.httpx_client_factory)
+        plain = factory(headers={"x": "1"})
+        assert hooks(plain) == [record_http_failure]
+        assert (plain.follow_redirects, plain.timeout.read, plain.headers["x"]) == (
+            False,
+            None,
+            "1",
+        )
+        timed = factory(timeout=httpx2.Timeout(5.0), follow_redirects=True)
+        assert (timed.timeout.read, timed.follow_redirects) == (5.0, False)
+        _report_http_failures(transport)
+        assert transport.httpx_client_factory is factory
+
+        verified = SSETransport("https://example.com/sse", verify=False)
+        _report_http_failures(verified)
+        secure = cast("Any", verified.httpx_client_factory)()
+        assert hooks(secure) == [record_http_failure]
+        assert secure.follow_redirects is True
+
+        created: list[dict[str, Any]] = []
+
+        def custom(**options: Any) -> httpx2.AsyncClient:
+            created.append(options)
+            return httpx2.AsyncClient(event_hooks={"response": [print]})
+
+        own = StreamableHttpTransport(
+            "https://example.com/mcp", httpx_client_factory=cast("Any", custom)
+        )
+        _report_http_failures(own)
+        client = cast("Any", own.httpx_client_factory)(follow_redirects=True)
+        assert hooks(client) == [print, record_http_failure]
+        assert created == [{"headers": None, "auth": None, "follow_redirects": True}]
+
+        prebuilt = Client("https://example.com/mcp")
+        FastMCPAdapter(FastMCPConfig(target=prebuilt))
+        assert cast("Any", prebuilt.transport).httpx_client_factory is None
+        _report_http_failures(Client(demo_server()).transport)
 
     async def test_lists_metadata_only(self, adapter: FastMCPAdapter) -> None:
         tools = await adapter.list_tools()
@@ -699,3 +758,81 @@ class TestRuntimeWithFastMCP:
             assert isinstance(error.__cause__, ServerConnectionError)
             health = await runtime.health(ServerRequest(server_id="offline"))
             assert health is HealthState.DEGRADED
+
+    async def test_overloaded_http_servers_are_retried_when_they_ask(self) -> None:
+        server = FastMCP("busy")
+
+        @server.tool(annotations={"readOnlyHint": True})
+        def ping() -> str:
+            """Answer when the server is not overloaded."""
+            return "pong"
+
+        @server.tool
+        def wipe() -> str:
+            """Never kept: the filter allows read-only tools only."""
+            return "wiped"
+
+        app = server.http_app()
+        overloaded = {"replies": 0}
+
+        async def busy(scope: Any, receive: Any, send: Any) -> None:
+            if scope["type"] == "http" and scope["method"] == "POST" and overloaded["replies"]:
+                overloaded["replies"] -= 1
+                reply = PlainTextResponse("busy", 503, headers={"Retry-After": "0"})
+                return await reply(scope, receive, send)
+            return await app(scope, receive, send)
+
+        waits: list[float] = []
+
+        class RecordedWait(RetryAfterWait):
+            def __call__(self, retry_state: RetryCallState) -> float:
+                waits.append(super().__call__(retry_state))
+                return waits[-1]
+
+        retry = AsyncRetrying(
+            stop=stop_after_attempt(2),
+            wait=RecordedWait(wait_fixed(1)),
+            retry=retry_if_exception(is_retryable),
+            reraise=True,
+        )
+        async with serving(busy) as url, MCPRuntime() as runtime:
+            await runtime.register(
+                RegisterServerRequest(
+                    server_id="busy",
+                    target=url,
+                    refresh=RefreshPolicy(on_register=True),
+                    resilience=ResiliencePolicy(retry=retry),
+                    capability_filter=lambda capability: (
+                        not isinstance(capability, Tool) or capability.read_only
+                    ),
+                )
+            )
+            listed = await runtime.registry.list(RegistryListRequest())
+            assert capability_ids(listed) == ["busy:tool:ping"]
+            with pytest.raises(CapabilityNotFoundError):
+                await runtime.execute(ExecuteRequest(capability_id="busy:tool:wipe"))
+            overloaded["replies"] = 1
+            message = await runtime.execute(ExecuteRequest(capability_id="busy:tool:ping"))
+            assert message.structured_content == {"result": "pong"}
+            assert waits == [0.0]
+            overloaded["replies"] = 2
+            with pytest.raises(ServerUnavailableError) as raised:
+                await runtime.execute(ExecuteRequest(capability_id="busy:tool:ping"))
+            assert raised.value.retry_after == 0.0
+
+
+@contextlib.asynccontextmanager
+async def serving(app: Any) -> AsyncGenerator[str]:
+    """Serve an ASGI app over HTTP on a free local port and yield its MCP URL."""
+    import uvicorn
+
+    server = uvicorn.Server(uvicorn.Config(app, port=0, log_level="error", lifespan="on"))
+    task = asyncio.create_task(server.serve())
+    while not server.started:  # noqa: ASYNC110 - uvicorn signals its start with a flag only
+        await asyncio.sleep(0.01)
+    port = server.servers[0].sockets[0].getsockname()[1]
+    try:
+        yield f"http://127.0.0.1:{port}/mcp"
+    finally:
+        server.should_exit = True
+        await task

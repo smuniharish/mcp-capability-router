@@ -100,6 +100,7 @@ from .resilience import (
     TRANSIENT_FAILURES,
     FailureCategory,
     ResiliencePolicy,
+    RetryAfterWait,
     categorize_failure,
     is_retryable,
 )
@@ -178,6 +179,7 @@ __all__ = [
     "ResourceTemplateRequest",
     "ResultCacheStore",
     "RetrieveRequest",
+    "RetryAfterWait",
     "RouteToolsRequest",
     "RoutedTool",
     "RoutedToolConfig",

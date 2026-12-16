@@ -10,8 +10,10 @@ import pytest
 from mcp import types
 from refresh_engine import (
     InMemoryMetrics,
+    MetricMeasurement,
     MetricsSink,
     PlanAction,
+    RefreshOperationContext,
     RefreshRequest,
     Resource,
     ResourceSnapshot,
@@ -179,9 +181,11 @@ class TestMetrics:
     async def test_server_scoped_sink_adds_the_server(self) -> None:
         sink = InMemoryMetrics()
         scoped = ServerScopedSink(sink, "fs")
-        await scoped.increment("refreshes")
-        await scoped.increment("refreshes", 2, {"status": "success"})
-        await scoped.observe("duration", 0.5)
+        await scoped.increment(MetricMeasurement(name="refreshes", value=1))
+        await scoped.increment(
+            MetricMeasurement(name="refreshes", value=2, attributes={"status": "success"})
+        )
+        await scoped.observe(MetricMeasurement(name="duration", value=0.5))
         counters, observations = sink.snapshot()
         assert counters == {
             "refreshes{server_id=fs}": 1,
@@ -939,14 +943,18 @@ class TestSources:
         resource = Resource("s:tool:a")
         request = RefreshRequest(requested_at=datetime.now(UTC))
         await operation(
-            resource,
-            ResourceSnapshot("s:tool:a", content=capability),
-            PlanAction.REFRESH,
-            request,
+            RefreshOperationContext(
+                resource=resource,
+                snapshot=ResourceSnapshot("s:tool:a", content=capability),
+                action=PlanAction.REFRESH,
+                request=request,
+            )
         )
         assert await registry.get("s:tool:a") is capability
-        await operation(resource, None, PlanAction.DELETE, request)
+        await operation(
+            RefreshOperationContext(
+                resource=resource, snapshot=None, action=PlanAction.DELETE, request=request
+            )
+        )
         assert await registry.get("s:tool:a") is None
         assert forgotten == ["s:tool:a"]
-        with pytest.raises(RuntimeError, match="no snapshot"):
-            await operation(resource, None, PlanAction.REFRESH, request)

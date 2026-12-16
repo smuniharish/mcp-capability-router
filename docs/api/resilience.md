@@ -8,4 +8,6 @@
 
 ::: mcp_capability_router.is_retryable
 
+::: mcp_capability_router.RetryAfterWait
+
 ::: mcp_capability_router.TRANSIENT_FAILURES

@@ -6,8 +6,9 @@ states. None of them needs a particular monitoring stack.
 ## Metrics
 
 Pass a metrics sink to the runtime. A sink subclasses refresh-engine's
-`MetricsSink` and implements async `increment` and `observe`; `refresh_engine.InMemoryMetrics` is
-a ready-made sink for tests and debugging:
+`MetricsSink` and implements async `increment` and `observe` methods that accept
+`MetricMeasurement` objects; `refresh_engine.InMemoryMetrics` is a ready-made sink
+for tests and debugging:
 
 ```python
 from refresh_engine import InMemoryMetrics

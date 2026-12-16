@@ -8,6 +8,10 @@ from __future__ import annotations
 
 import functools
 import re
+from contextvars import ContextVar
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING
 
 from ..errors import (
@@ -26,13 +30,58 @@ from ..errors import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Iterator
+    from collections.abc import Awaitable, Iterator, Mapping
 
+    import httpx2
     from mcp.shared.exceptions import MCPError
 
 
+@dataclass(slots=True)
+class _HTTPFailure:
+    """The last failed HTTP reply to the requests of one operation."""
+
+    status: int | None = None
+    retry_after: float | None = None
+
+
+_HTTP_FAILURE: ContextVar[_HTTPFailure | None] = ContextVar(
+    "mcp_capability_router_http_failure", default=None
+)
+"""The HTTP failure of the operation being translated. The MCP transports send each
+request in the context of its sender, so the response hook records into it."""
+
+
+def retry_after(headers: Mapping[str, str]) -> float | None:
+    """Return the seconds that a `Retry-After` header asks to wait, if it is valid."""
+    value = headers.get("retry-after", "").strip()
+    if not value:
+        return None
+    if value.isdigit():
+        return float(value)
+    try:
+        moment = parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return max(0.0, (moment - datetime.now(UTC)).total_seconds())
+
+
+async def record_http_failure(response: httpx2.Response) -> None:
+    """Record a failed reply for the operation that sent its request.
+
+    An `httpx2` response hook: the Streamable HTTP transport turns a failed reply
+    that carries no JSON-RPC error into a generic internal error, which loses the
+    status that tells an overloaded server from a broken one.
+    """
+    failure = _HTTP_FAILURE.get()
+    if failure is not None and response.status_code >= 400:
+        failure.status = response.status_code
+        failure.retry_after = retry_after(response.headers)
+
+
 @functools.cache
-def _codes() -> tuple[frozenset[int], frozenset[int], int, int]:
+def _codes() -> tuple[frozenset[int], frozenset[int], int, int, int]:
     from mcp import types
 
     invalid = frozenset(
@@ -51,7 +100,13 @@ def _codes() -> tuple[frozenset[int], frozenset[int], int, int]:
             types.MISSING_REQUIRED_CLIENT_CAPABILITY,
         }
     )
-    return invalid, protocol, types.CONNECTION_CLOSED, types.REQUEST_TIMEOUT
+    return (
+        invalid,
+        protocol,
+        types.CONNECTION_CLOSED,
+        types.REQUEST_TIMEOUT,
+        types.INTERNAL_ERROR,
+    )
 
 
 _URL = re.compile(r"(?P<scheme>[a-zA-Z][\w+.-]*://)(?P<body>[^\s'\"<>]*)")
@@ -104,10 +159,13 @@ def _causes(error: BaseException) -> Iterator[BaseException]:
         current = current.__cause__ or current.__context__
 
 
-def _from_mcp_error(error: MCPError) -> Exception:
-    invalid, protocol, connection_closed, request_timeout = _codes()
+def _from_mcp_error(error: MCPError, failure: _HTTPFailure | None) -> Exception:
+    invalid, protocol, connection_closed, request_timeout, internal = _codes()
     code = error.error.code
     message = error.error.message
+    if code == internal and failure is not None and failure.status is not None:
+        # The transport's stand-in for a failed HTTP reply without a JSON-RPC error.
+        return _from_status(failure.status, message, failure.retry_after)
     if code in invalid:
         return InvalidRequestError(message)
     if code in protocol:
@@ -119,7 +177,7 @@ def _from_mcp_error(error: MCPError) -> Exception:
     return ServerError(message)
 
 
-def _from_status(status: int, message: str) -> Exception:
+def _from_status(status: int, message: str, delay: float | None = None) -> Exception:
     if status == 401:
         return AuthenticationError(message)
     if status == 403:
@@ -127,15 +185,15 @@ def _from_status(status: int, message: str) -> Exception:
     if status == 408:
         return TimeoutError(message)
     if status == 429:
-        return RateLimitError(message)
+        return RateLimitError(message, retry_after=delay)
     if status >= 500:
-        return ServerUnavailableError(message)
+        return ServerUnavailableError(message, retry_after=delay)
     if status in {404, 405, 406, 415}:
         return ProtocolError(message)
     return InvalidRequestError(message)
 
 
-def _translate_one(error: BaseException) -> Exception | None:
+def _translate_one(error: BaseException, failure: _HTTPFailure | None) -> Exception | None:
     import anyio
     import httpx2
     from fastmcp import exceptions as fastmcp_errors
@@ -160,9 +218,12 @@ def _translate_one(error: BaseException) -> Exception | None:
         ):
             return InvalidRequestError(str(error))
         case MCPError():
-            return _from_mcp_error(error)
+            return _from_mcp_error(error, failure)
         case httpx2.HTTPStatusError():
-            return _from_status(error.response.status_code, _transport(error))
+            response = error.response
+            return _from_status(
+                response.status_code, _transport(error), retry_after(response.headers)
+            )
         case httpx2.TimeoutException() | TimeoutError():
             return TimeoutError(_transport(error))
         case (
@@ -178,7 +239,7 @@ def _translate_one(error: BaseException) -> Exception | None:
             return None
 
 
-def translate_error(error: Exception) -> Exception:
+def translate_error(error: Exception, failure: _HTTPFailure | None = None) -> Exception:
     """Return the router error that best describes a FastMCP or transport error.
 
     The cause chain of `error` is searched for the first recognized exception;
@@ -189,7 +250,7 @@ def translate_error(error: Exception) -> Exception:
     """
     chain = list(_causes(error))
     for cause in chain:
-        replacement = _translate_one(cause)
+        replacement = _translate_one(cause, failure)
         if replacement is None:
             continue
         if all(replacement is not item for item in chain):
@@ -201,11 +262,19 @@ def translate_error(error: Exception) -> Exception:
 
 
 async def translated[T](awaitable: Awaitable[T]) -> T:
-    """Await `awaitable`, translating the errors it raises."""
+    """Await `awaitable`, translating the errors it raises.
+
+    The HTTP replies to the requests that `awaitable` sends are recorded, so that a
+    failed reply is translated by its status and its `Retry-After` header.
+    """
+    failure = _HTTPFailure()
+    token = _HTTP_FAILURE.set(failure)
     try:
         return await awaitable
     except Exception as error:
-        replacement = translate_error(error)
+        replacement = translate_error(error, failure)
         if replacement is error:
             raise
         raise replacement  # noqa: B904 - `translate_error` chains it
+    finally:
+        _HTTP_FAILURE.reset(token)

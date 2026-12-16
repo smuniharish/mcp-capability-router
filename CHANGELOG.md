@@ -23,9 +23,20 @@ All notable changes are recorded here using
   of a complete LangGraph workflow with registration from a tool result, and of a
   complete deployment, with a table of the features each example shows.
 - Benchmarks of retrieval and indexing from 1,000 to 100,000 capabilities.
+- `ResiliencePolicy.deadline` bounds a whole operation, including the wait for
+  its slots and every retry, for calls that a framework makes on the caller's
+  behalf. `ResiliencePolicy.queue_timeout` bounds the wait for a free slot, and
+  the `mcp_capability_router.operation.queue_wait` histogram records it.
+- `RegisterServerRequest.capability_filter` decides which capabilities of a
+  server the runtime keeps, for example only its read-only tools.
+- HTTP `429` and `5xx` replies raise `RateLimitError` and `ServerUnavailableError`
+  with the server's `Retry-After` delay, and `RetryAfterWait` makes a tenacity
+  retry policy wait as long as the server asked.
 
 ### Changed
 
+- The refresh-engine integration uses operation contexts, metric measurements,
+  configuration-based scheduling, and atomic state-change batches.
 - Tool arguments and results are recorded on spans only with
   `OpenTelemetryConfig(capture_tool_content=True)`, and credentials in URLs are
   removed from exception messages and stack traces on spans.

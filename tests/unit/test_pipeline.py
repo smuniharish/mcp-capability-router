@@ -10,7 +10,7 @@ from aiolimiter import AsyncLimiter
 from purgatory import AsyncCircuitBreakerFactory
 from pydantic import ValidationError
 from refresh_engine import InMemoryMetrics
-from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt
+from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, wait_fixed
 
 from mcp_capability_router import (
     AuthenticationError,
@@ -147,7 +147,10 @@ async def test_records_success_and_failure_metrics() -> None:
     base = "mcp_capability_router.operations{operation=call_tool,outcome="
     assert counters[f"{base}success,server_id=s}}"] == 1
     assert counters[f"{base}failure,server_id=s}}"] == 1
-    assert len(observations) == 2
+    # One duration per outcome, and one queue wait for both operations.
+    assert len(observations) == 3
+    queue_wait = "mcp_capability_router.operation.queue_wait{operation=call_tool,server_id=s}"
+    assert len(observations[queue_wait]) == 2
 
 
 async def test_circuit_opens_after_repeated_server_failures(
@@ -507,3 +510,109 @@ async def test_per_server_concurrency_is_bounded() -> None:
     assert peak["t"] > 2
     await pipeline.aclose()
     await wide.aclose()
+
+
+async def test_waiting_for_a_slot_is_bounded_by_the_queue_timeout() -> None:
+    metrics = InMemoryMetrics()
+    breakers = AsyncCircuitBreakerFactory(default_threshold=1)
+    pipeline = make_pipeline(
+        max_concurrency=1, queue_timeout=0.02, circuit_breaker=breakers, metrics=metrics
+    )
+    release = asyncio.Event()
+
+    async def held() -> str:
+        await release.wait()
+        return "held"
+
+    holder = asyncio.create_task(pipeline.run(context(Operation.DISCOVER), held))
+    await asyncio.sleep(0)
+    with pytest.raises(TimeoutError) as raised:
+        await pipeline.run(context(Operation.DISCOVER), ok)
+    assert "queue timeout of 0.02s" in raised.value.__notes__[0]
+    release.set()
+    assert await holder == "held"
+    assert await pipeline.health("s") is HealthState.HEALTHY
+
+    counters, histograms = metrics.snapshot()
+    key = "operation=discover,{}server_id=s"
+    assert counters[f"mcp_capability_router.operations{{{key.format('outcome=rejected,')}}}"] == 1
+    assert counters[f"mcp_capability_router.operations{{{key.format('outcome=success,')}}}"] == 1
+    assert len(histograms[f"mcp_capability_router.operation.queue_wait{{{key.format('')}}}"]) == 2
+    await pipeline.aclose()
+
+
+async def test_the_deadline_bounds_every_retry_without_opening_the_circuit() -> None:
+    metrics = InMemoryMetrics()
+    breakers = AsyncCircuitBreakerFactory(default_threshold=1)
+    retry = AsyncRetrying(
+        stop=stop_after_attempt(1000), wait=wait_fixed(0.01), retry=retry_if_exception(is_retryable)
+    )
+    pipeline = make_pipeline(deadline=0.05, retry=retry, circuit_breaker=breakers, metrics=metrics)
+    with pytest.raises(TimeoutError) as raised:
+        await pipeline.run(context(), raising(ServerConnectionError("down")))
+    assert raised.value.__notes__ == ["call_tool on server 's' exceeded the deadline of 0.05s"]
+    assert await pipeline.health("s") is HealthState.HEALTHY
+    counters, _ = metrics.snapshot()
+    outcome = "mcp_capability_router.operations{operation=call_tool,outcome=failure,server_id=s}"
+    assert counters[outcome] == 1
+    await pipeline.aclose()
+
+
+async def test_the_deadline_covers_the_wait_for_a_slot() -> None:
+    metrics = InMemoryMetrics()
+    pipeline = OperationPipeline(
+        RuntimeConfig(
+            max_concurrency=1,
+            tracing="off",
+            resilience=ResiliencePolicy(),
+            metrics=metrics,
+        )
+    )
+    pipeline.add_server("holder", None)
+    pipeline.add_server("waiter", ResiliencePolicy(deadline=0.02))
+    release = asyncio.Event()
+    entered = asyncio.Event()
+
+    async def held() -> None:
+        entered.set()
+        await release.wait()
+
+    holder_context = OperationContext(server_id="holder", operation=Operation.DISCOVER)
+    waiter_context = OperationContext(server_id="waiter", operation=Operation.DISCOVER)
+    holder = asyncio.create_task(pipeline.run(holder_context, held))
+    await entered.wait()
+    with pytest.raises(TimeoutError) as raised:
+        await pipeline.run(waiter_context, ok)
+    assert raised.value.__notes__ == ["discover on server 'waiter' exceeded the deadline of 0.02s"]
+    release.set()
+    await holder
+    counters, _ = metrics.snapshot()
+    rejected = (
+        "mcp_capability_router.operations{operation=discover,outcome=rejected,server_id=waiter}"
+    )
+    assert counters[rejected] == 1
+    await pipeline.aclose()
+
+
+async def test_the_queue_timeout_covers_the_server_limit() -> None:
+    pipeline = OperationPipeline(
+        RuntimeConfig(
+            tracing="off", resilience=ResiliencePolicy(max_concurrency=1, queue_timeout=0.02)
+        )
+    )
+    pipeline.add_server("s", None)
+    pipeline.add_server("t", None)
+    release = asyncio.Event()
+
+    async def held() -> None:
+        await release.wait()
+
+    holder = asyncio.create_task(pipeline.run(context(Operation.DISCOVER), held))
+    await asyncio.sleep(0)
+    with pytest.raises(TimeoutError):
+        await pipeline.run(context(Operation.DISCOVER), ok)
+    other = OperationContext(server_id="t", operation=Operation.DISCOVER)
+    assert await pipeline.run(other, ok) == "ok"
+    release.set()
+    await holder
+    await pipeline.aclose()

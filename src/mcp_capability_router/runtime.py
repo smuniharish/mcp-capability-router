@@ -22,6 +22,7 @@ from refresh_engine import (
     RefreshRequest,
     RefreshResult,
     RefreshStatus,
+    SchedulerConfig,
     StateStore,
     TriggerSource,
 )
@@ -323,7 +324,7 @@ class MCPRuntime:
             raise ConfigurationError(msg)
         handle = ServerHandle(server_id, factory)
         source = CapabilitySource(
-            functools.partial(self._discover, handle),
+            functools.partial(self._discover, handle, request.capability_filter),
             functools.partial(self._reconcile, server_id, restore=store is not None),
         )
         stack = contextlib.AsyncExitStack()
@@ -358,12 +359,14 @@ class MCPRuntime:
                     self._ensure_registering(server_id, server)
                 if policy.interval is not None:
                     scheduler = AsyncScheduler(
-                        functools.partial(
-                            self._background_refresh,
-                            server_id,
-                            TriggerSource.SCHEDULED,
-                        ),
-                        policy.interval,
+                        SchedulerConfig(
+                            callback=functools.partial(
+                                self._background_refresh,
+                                server_id,
+                                TriggerSource.SCHEDULED,
+                            ),
+                            interval=policy.interval,
+                        )
                     )
                     await server.stack.enter_async_context(scheduler)
                 if policy.change_events is not None:
@@ -929,12 +932,17 @@ class MCPRuntime:
             if broken is not None:
                 await handle.discard(broken)
 
-    async def _discover(self, handle: ServerHandle) -> Sequence[Capability]:
+    async def _discover(
+        self, handle: ServerHandle, keep: CapabilityFilter | None
+    ) -> Sequence[Capability]:
         server_id = handle.server_id
-        return await self._pipeline.run(
+        capabilities = await self._pipeline.run(
             OperationContext(server_id=server_id, operation=Operation.DISCOVER),
             lambda: self._use(handle, lambda adapter: discover_capabilities(adapter, server_id)),
         )
+        if keep is None:
+            return capabilities
+        return [capability for capability in capabilities if keep(capability)]
 
     async def _refresh(self, server: _Server, request: RefreshRequest) -> RefreshResult:
         server_id = server.handle.server_id

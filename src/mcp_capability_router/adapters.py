@@ -8,16 +8,17 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
 from fastmcp import Client, FastMCP
-from fastmcp.client.transports import ClientTransport
+from fastmcp.client.transports import ClientTransport, SSETransport, StreamableHttpTransport
 from pydantic import Field, model_validator
 
 from ._internal.model import FrozenModel
-from ._internal.translation import translate_error, translated
+from ._internal.translation import record_http_failure, translate_error, translated
 from .contracts import AdapterPromptRequest, AdapterToolRequest, MCPAdapter
 from .errors import InvalidRequestError, ToolExecutionError
 from .models import CapabilityType
 
 if TYPE_CHECKING:
+    import httpx2
     from fastmcp.client.client import CallToolResult
     from fastmcp.client.messages import MessageHandlerT
     from mcp import types
@@ -100,6 +101,7 @@ class FastMCPAdapter(MCPAdapter):
             self._relay = _ChangeRelay(options.get("message_handler"))
             options["message_handler"] = self._relay
             self._client = Client(cast("Any", target), **options)
+            _report_http_failures(self._client.transport)
         self._connected = False
         self._closing: asyncio.Task[None] | None = None
 
@@ -260,6 +262,56 @@ class FastMCPAdapter(MCPAdapter):
 
 
 _LISTS = ("tools", "resources", "prompts")
+
+
+class _ReportingFactory:
+    """Creates the HTTP client of a transport, recording its failed replies.
+
+    Each client is the one that the transport would create itself: the original
+    factory's when it has one, and otherwise FastMCP's default, with the
+    transport's `verify` setting.
+    """
+
+    def __init__(self, factory: Callable[..., httpx2.AsyncClient] | None, verify: Any) -> None:
+        self._factory = factory
+        self._verify = verify
+
+    def __call__(
+        self,
+        headers: dict[str, str] | None = None,
+        timeout: httpx2.Timeout | None = None,
+        auth: httpx2.Auth | None = None,
+        **options: Any,
+    ) -> httpx2.AsyncClient:
+        import httpx2
+
+        if timeout is not None:
+            options["timeout"] = timeout
+        if self._factory is not None:
+            client = self._factory(headers=headers, auth=auth, **options)
+        else:
+            # FastMCP's defaults: no HTTP read timeout, since the session enforces
+            # its own, and redirects followed by httpx2 only when `verify` is set.
+            settings: dict[str, Any] = {
+                "timeout": options.get("timeout", httpx2.Timeout(30.0, read=None))
+            }
+            if self._verify is not None:
+                settings |= {"verify": self._verify, "follow_redirects": True}
+            client = httpx2.AsyncClient(headers=headers, auth=auth, **settings)
+        client.event_hooks.setdefault("response", []).append(record_http_failure)
+        return client
+
+
+def _report_http_failures(transport: ClientTransport) -> None:
+    """Have the HTTP clients of `transport` record failed replies for translation."""
+    if not isinstance(transport, StreamableHttpTransport | SSETransport):
+        return
+    factory = transport.httpx_client_factory
+    if isinstance(factory, _ReportingFactory):
+        return
+    transport.httpx_client_factory = cast(
+        "Any", _ReportingFactory(cast("Any", factory), transport.verify)
+    )
 
 
 class _ChangeRelay:

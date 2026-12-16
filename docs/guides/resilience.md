@@ -47,6 +47,9 @@ runtime = MCPRuntime(
 | `retry` | one attempt | Each operation. |
 | `rate_limiter` | none | Each attempt, across all servers. |
 | `operation_timeout` | none | Each attempt. |
+| `max_concurrency` (policy) | none | Operations in flight on one server. |
+| `queue_timeout` | none | The wait for a free slot. |
+| `deadline` | none | The whole operation: slot wait, interceptors, every attempt and retry wait. |
 
 ## Timeouts
 
@@ -55,6 +58,21 @@ cancelled and raises the built-in `TimeoutError`, with a note that names the
 operation and the server. Time spent waiting for the rate limit does not count
 toward the timeout. Set a timeout in production: without one, a server that stops
 answering holds a concurrency slot indefinitely.
+
+`queue_timeout` bounds the wait for a free slot under the concurrency limits. The
+server is never called, so the failure counts as `rejected` in the operation metrics
+and leaves its circuit untouched; the `mcp_capability_router.operation.queue_wait`
+histogram records every wait.
+
+`deadline` is the budget of the whole operation. It matters when a framework makes
+the call for you, such as a LangChain tool or a gateway request, so there is no
+place to wrap it in `asyncio.timeout`. An operation that runs out of it raises
+`TimeoutError` with a note naming the deadline; the expiry is not retried and does
+not count toward the circuit, because the caller's budget ran out, not the server.
+
+```python
+ResiliencePolicy(operation_timeout=10, queue_timeout=5, deadline=30)
+```
 
 ## Retries
 
