@@ -37,8 +37,8 @@ uv run pyrefly check
     | Claim | Source of truth |
     | --- | --- |
     | Public names | `mcp_capability_router.__all__` in `src/mcp_capability_router/__init__.py` |
-    | Signatures, defaults, and documented behavior | The docstrings in `src/mcp_capability_router/`, rendered in the [API reference](https://mcp-capabilty-router.readthedocs.io/en/latest/api/) |
-    | Routing, refresh, and resilience semantics | The [guides](https://mcp-capabilty-router.readthedocs.io/en/latest/guides/) and the tests in `tests/` |
+    | Signatures, defaults, and documented behavior | The docstrings in `src/mcp_capability_router/`, rendered in the [API reference](https://mcp-capability-router.readthedocs.io/en/latest/api/) |
+    | Routing, refresh, and resilience semantics | The [guides](https://mcp-capability-router.readthedocs.io/en/latest/guides/) and the tests in `tests/` |
     | Runnable patterns | `examples/` and their expected output in `examples/output/` |
 
 5. The skill describes only public behavior. It never mentions private modules,

@@ -1,15 +1,15 @@
 # mcp-capability-router
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/smuniharish/mcp-capabilty-router/master/docs/assets/logo.svg" alt="mcp-capability-router logo" width="96">
+  <img src="https://raw.githubusercontent.com/smuniharish/mcp-capability-router/master/docs/assets/logo.svg" alt="mcp-capability-router logo" width="96">
 </p>
 
 <p align="center">
   <a href="https://pypi.org/project/mcp-capability-router/"><img src="https://img.shields.io/pypi/v/mcp-capability-router" alt="PyPI"></a>
   <a href="https://pypi.org/project/mcp-capability-router/"><img src="https://img.shields.io/pypi/pyversions/mcp-capability-router" alt="Python"></a>
-  <a href="https://github.com/smuniharish/mcp-capabilty-router/actions/workflows/ci.yml"><img src="https://github.com/smuniharish/mcp-capabilty-router/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a>
-  <a href="https://mcp-capabilty-router.readthedocs.io/en/latest/"><img src="https://readthedocs.org/projects/mcp-capabilty-router/badge/?version=latest" alt="Documentation"></a>
-  <a href="https://github.com/smuniharish/mcp-capabilty-router/blob/HEAD/LICENSE"><img src="https://img.shields.io/pypi/l/mcp-capability-router" alt="License"></a>
+  <a href="https://github.com/smuniharish/mcp-capability-router/actions/workflows/ci.yml"><img src="https://github.com/smuniharish/mcp-capability-router/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a>
+  <a href="https://mcp-capability-router.readthedocs.io/en/latest/"><img src="https://readthedocs.org/projects/mcp-capability-router/badge/?version=latest" alt="Documentation"></a>
+  <a href="https://github.com/smuniharish/mcp-capability-router/blob/HEAD/LICENSE"><img src="https://img.shields.io/pypi/l/mcp-capability-router" alt="License"></a>
 </p>
 
 **Give every agent the right MCP tools, resources, and prompts, from any number of
@@ -23,8 +23,8 @@ rate limits, and timeouts. An agent sees only the few tools that matter for the
 current turn, however many servers and tools you register.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/smuniharish/mcp-capabilty-router/HEAD/docs/assets/diagrams/architecture-dark.png">
-  <img alt="Applications and agents use the MCPRuntime, which discovers, ranks, and calls the capabilities of MCP servers through a resilience pipeline" src="https://raw.githubusercontent.com/smuniharish/mcp-capabilty-router/HEAD/docs/assets/diagrams/architecture-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/smuniharish/mcp-capability-router/HEAD/docs/assets/diagrams/architecture-dark.png">
+  <img alt="Applications and agents use the MCPRuntime, which discovers, ranks, and calls the capabilities of MCP servers through a resilience pipeline" src="https://raw.githubusercontent.com/smuniharish/mcp-capability-router/HEAD/docs/assets/diagrams/architecture-light.png">
 </picture>
 
 ## Features
@@ -169,7 +169,7 @@ result = await agent.ainvoke(
 
 To serve the router to any MCP client, such as an IDE or a desktop assistant, run
 `runtime.as_mcp_server(GatewayConfig(name="gateway"))` over Streamable HTTP. Continue with the
-[getting started guide](https://mcp-capabilty-router.readthedocs.io/en/latest/getting-started/)
+[getting started guide](https://mcp-capability-router.readthedocs.io/en/latest/getting-started/)
 to add resilience, refresh policies, and observability.
 
 ## Performance
@@ -177,7 +177,7 @@ to add resilience, refresh policies, and observability.
 The router's overhead is small next to real MCP calls: in-process BM25 ranks 1,000
 capabilities in a few milliseconds, and an operation passes through the whole
 resilience pipeline in a few microseconds. See
-[Performance](https://mcp-capabilty-router.readthedocs.io/en/latest/guides/performance/)
+[Performance](https://mcp-capability-router.readthedocs.io/en/latest/guides/performance/)
 for the measurements and tuning advice.
 
 ## Downloads
@@ -221,41 +221,41 @@ cache images. Weeks start on Monday (UTC). Explore interactive
 
 ## Documentation
 
-The [documentation](https://mcp-capabilty-router.readthedocs.io/en/latest/) covers:
+The [documentation](https://mcp-capability-router.readthedocs.io/en/latest/) covers:
 
-- [Getting started](https://mcp-capabilty-router.readthedocs.io/en/latest/getting-started/)
-  and [concepts](https://mcp-capabilty-router.readthedocs.io/en/latest/concepts/)
-- [Guides](https://mcp-capabilty-router.readthedocs.io/en/latest/guides/) for every
+- [Getting started](https://mcp-capability-router.readthedocs.io/en/latest/getting-started/)
+  and [concepts](https://mcp-capability-router.readthedocs.io/en/latest/concepts/)
+- [Guides](https://mcp-capability-router.readthedocs.io/en/latest/guides/) for every
   feature, including a
-  [production checklist](https://mcp-capabilty-router.readthedocs.io/en/latest/guides/production/)
-- [Runnable examples](https://mcp-capabilty-router.readthedocs.io/en/latest/examples/),
+  [production checklist](https://mcp-capability-router.readthedocs.io/en/latest/guides/production/)
+- [Runnable examples](https://mcp-capability-router.readthedocs.io/en/latest/examples/),
   from a quick start to any framework, the MCP gateway, and a durable capability
   index
-- The [API reference](https://mcp-capabilty-router.readthedocs.io/en/latest/api/)
-- The [architecture](https://mcp-capabilty-router.readthedocs.io/en/latest/architecture/overview/)
+- The [API reference](https://mcp-capability-router.readthedocs.io/en/latest/api/)
+- The [architecture](https://mcp-capability-router.readthedocs.io/en/latest/architecture/overview/)
   and its guarantees
 
 ## Agent Skills
 
 Coding agents such as Claude Code, Codex, Cursor, and GitHub Copilot can use the
 mcp-capability-router
-[Agent Skill](https://mcp-capabilty-router.readthedocs.io/en/latest/agent-skills/) to
+[Agent Skill](https://mcp-capability-router.readthedocs.io/en/latest/agent-skills/) to
 integrate the library correctly:
 
 ```bash
-npx skills add https://github.com/smuniharish/mcp-capabilty-router/tree/master/mcp-capability-router-skills/skills/mcp-capability-router
+npx skills add https://github.com/smuniharish/mcp-capability-router/tree/master/mcp-capability-router-skills/skills/mcp-capability-router
 ```
 
 ## Contributing
 
 Contributions are welcome. Read the
-[contributing guide](https://github.com/smuniharish/mcp-capabilty-router/blob/HEAD/CONTRIBUTING.md),
+[contributing guide](https://github.com/smuniharish/mcp-capability-router/blob/HEAD/CONTRIBUTING.md),
 and report vulnerabilities as described in the
-[security policy](https://github.com/smuniharish/mcp-capabilty-router/blob/HEAD/SECURITY.md).
+[security policy](https://github.com/smuniharish/mcp-capability-router/blob/HEAD/SECURITY.md).
 Notable changes are listed in the
-[changelog](https://github.com/smuniharish/mcp-capabilty-router/blob/HEAD/CHANGELOG.md).
+[changelog](https://github.com/smuniharish/mcp-capability-router/blob/HEAD/CHANGELOG.md).
 
 ## License
 
 mcp-capability-router is licensed under the
-[Apache License 2.0](https://github.com/smuniharish/mcp-capabilty-router/blob/HEAD/LICENSE).
+[Apache License 2.0](https://github.com/smuniharish/mcp-capability-router/blob/HEAD/LICENSE).

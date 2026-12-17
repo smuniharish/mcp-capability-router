@@ -37,7 +37,7 @@ capability in ten a prompt. The following measurements use the indexed registry;
 tests and examples ran concurrently, so they are indicative rather than controlled.
 Times are medians, apart from the first query and the 16-query batch. Full
 one-server and 50-server results, registry updates, removals, and memory overhead
-are in the [benchmark results](https://github.com/smuniharish/mcp-capabilty-router/blob/master/benchmarks/README.md#end-to-end-results).
+are in the [benchmark results](https://github.com/smuniharish/mcp-capability-router/blob/master/benchmarks/README.md#end-to-end-results).
 
 | Capabilities | First query | Global | One server | Type | Server + type | 16 concurrent | Memory |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

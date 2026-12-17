@@ -48,9 +48,9 @@ if TYPE_CHECKING:
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
-REPOSITORY = "https://github.com/smuniharish/mcp-capabilty-router/"
-RAW = "https://raw.githubusercontent.com/smuniharish/mcp-capabilty-router/"
-SITE = "https://mcp-capabilty-router.readthedocs.io/en/latest/"
+REPOSITORY = "https://github.com/smuniharish/mcp-capability-router/"
+RAW = "https://raw.githubusercontent.com/smuniharish/mcp-capability-router/"
+SITE = "https://mcp-capability-router.readthedocs.io/en/latest/"
 BRANCHES = frozenset({"HEAD", "master"})
 PATTERNS = (
     "README.md",
@@ -304,10 +304,10 @@ def check_link(document: Document, target: str) -> str | None:
     url = urlsplit(target)
     path = unquote(url.path)
     if target.startswith(REPOSITORY):
-        relative = path.removeprefix("/smuniharish/mcp-capabilty-router/")
+        relative = path.removeprefix("/smuniharish/mcp-capability-router/")
         return check_repository_link(relative, url.fragment)
     if target.startswith(RAW):
-        relative = path.removeprefix("/smuniharish/mcp-capabilty-router/")
+        relative = path.removeprefix("/smuniharish/mcp-capability-router/")
         return check_repository_link(f"raw/{relative}", url.fragment)
     if target.startswith(SITE):
         page = site_page(path.removeprefix(urlsplit(SITE).path))

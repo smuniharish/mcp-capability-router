@@ -12,7 +12,7 @@ Security fixes are released for the latest minor version.
 ## Reporting a vulnerability
 
 Do not report vulnerabilities in public issues. Use
-[private vulnerability reporting](https://github.com/smuniharish/mcp-capabilty-router/security/advisories/new)
+[private vulnerability reporting](https://github.com/smuniharish/mcp-capability-router/security/advisories/new)
 instead, and include:
 
 - the affected versions;
@@ -46,5 +46,5 @@ tools models may call. In production:
   credentials out of its own reprs, errors, logs, and spans, but server error messages
   and the logs of other libraries are outside its control.
 
-The [isolation and security guide](https://mcp-capabilty-router.readthedocs.io/en/latest/guides/security/)
+The [isolation and security guide](https://mcp-capability-router.readthedocs.io/en/latest/guides/security/)
 explains each measure.

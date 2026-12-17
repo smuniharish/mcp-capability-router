@@ -217,4 +217,4 @@ injection.
 ## Report a vulnerability
 
 Report security issues privately, as described in the
-[security policy](https://github.com/smuniharish/mcp-capabilty-router/blob/master/SECURITY.md).
+[security policy](https://github.com/smuniharish/mcp-capability-router/blob/master/SECURITY.md).

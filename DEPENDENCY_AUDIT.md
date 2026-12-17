@@ -108,5 +108,5 @@ reopen a real SQLite metadata store with a separate in-memory vector store.
 The Examples workflow also runs the durable-index assertions against a real
 Qdrant server, including restart without re-embedding and collection cleanup.
 For durable dense indexes, the
-[Qdrant server configuration](https://mcp-capabilty-router.readthedocs.io/en/latest/guides/retrieval/#a-durable-or-shared-index)
+[Qdrant server configuration](https://mcp-capability-router.readthedocs.io/en/latest/guides/retrieval/#a-durable-or-shared-index)
 avoids the local probe without changing warning handling.

@@ -1,10 +1,10 @@
 [project]
 site_name = "mcp-capability-router"
 site_description = "Async, framework-agnostic capability routing for MCP tools, resources, and prompts."
-site_url = "https://mcp-capabilty-router.readthedocs.io/en/latest/"
+site_url = "https://mcp-capability-router.readthedocs.io/en/latest/"
 site_author = "S. Muni Harish"
-repo_name = "smuniharish/mcp-capabilty-router"
-repo_url = "https://github.com/smuniharish/mcp-capabilty-router"
+repo_name = "smuniharish/mcp-capability-router"
+repo_url = "https://github.com/smuniharish/mcp-capability-router"
 edit_uri = "edit/master/docs/"
 copyright = "Copyright &copy; mcp-capability-router contributors. Apache License 2.0."
 exclude_docs = "*.mmd"

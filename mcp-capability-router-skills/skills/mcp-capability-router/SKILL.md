@@ -14,7 +14,7 @@ compatibility: Python 3.12 through 3.14, mcp-capability-router 3.0, async applic
 metadata:
   author: S. Muni Harish
   version: "3.0.0"
-  documentation: https://mcp-capabilty-router.readthedocs.io/
+  documentation: https://mcp-capability-router.readthedocs.io/
 ---
 
 # mcp-capability-router

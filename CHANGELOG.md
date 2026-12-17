@@ -39,7 +39,7 @@ All notable changes are recorded here using
   lookups, retriever eviction, adapter resource reads, embedding, cache store
   operations, routed-tool calls, and refresh-state factories now take typed
   request objects instead of scalar arguments or raw collections. See
-  [Extending the router](https://mcp-capabilty-router.readthedocs.io/en/latest/guides/extending/).
+  [Extending the router](https://mcp-capability-router.readthedocs.io/en/latest/guides/extending/).
 - Construct `RetryAfterWait` with `RetryAfterWaitConfig`. The configured maximum
   applies to both the server's `Retry-After` delay and the fallback.
 
@@ -284,11 +284,11 @@ All notable changes are recorded here using
 
 - Initial release.
 
-[3.0.0]: https://github.com/smuniharish/mcp-capabilty-router/compare/v2.0.1...v3.0.0
-[2.0.1]: https://github.com/smuniharish/mcp-capabilty-router/compare/v2.0.0...v2.0.1
-[2.0.0]: https://github.com/smuniharish/mcp-capabilty-router/compare/v1.0.2...v2.0.0
-[1.0.2]: https://github.com/smuniharish/mcp-capabilty-router/compare/v1.0.1...v1.0.2
-[1.0.1]: https://github.com/smuniharish/mcp-capabilty-router/compare/v1.0.0...v1.0.1
-[1.0.0]: https://github.com/smuniharish/mcp-capabilty-router/releases/tag/v1.0.0
-[0.2.0]: https://github.com/smuniharish/mcp-capabilty-router/releases/tag/v0.2.0
+[3.0.0]: https://github.com/smuniharish/mcp-capability-router/compare/v2.0.1...v3.0.0
+[2.0.1]: https://github.com/smuniharish/mcp-capability-router/compare/v2.0.0...v2.0.1
+[2.0.0]: https://github.com/smuniharish/mcp-capability-router/compare/v1.0.2...v2.0.0
+[1.0.2]: https://github.com/smuniharish/mcp-capability-router/compare/v1.0.1...v1.0.2
+[1.0.1]: https://github.com/smuniharish/mcp-capability-router/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/smuniharish/mcp-capability-router/releases/tag/v1.0.0
+[0.2.0]: https://github.com/smuniharish/mcp-capability-router/releases/tag/v0.2.0
 [0.1.0]: https://pypi.org/project/mcp-capability-router/0.1.0/

@@ -13,7 +13,7 @@ executable assets, task evaluations, and balanced training/validation trigger qu
 
 The skill follows the [Agent Skills specification](https://agentskills.io/specification)
 and is published in the repository at
-[`mcp-capability-router-skills/skills/mcp-capability-router`](https://github.com/smuniharish/mcp-capabilty-router/tree/master/mcp-capability-router-skills/skills/mcp-capability-router).
+[`mcp-capability-router-skills/skills/mcp-capability-router`](https://github.com/smuniharish/mcp-capability-router/tree/master/mcp-capability-router-skills/skills/mcp-capability-router).
 
 ## Contents
 
@@ -29,7 +29,7 @@ The [skills CLI](https://www.skills.sh/docs/cli) installs the skill for the agen
 detects in your project:
 
 ```bash
-npx skills add smuniharish/mcp-capabilty-router --skill mcp-capability-router --skill mcp-capability-router-extend
+npx skills add smuniharish/mcp-capability-router --skill mcp-capability-router --skill mcp-capability-router-extend
 ```
 
 Add `-g` to install it for your user instead of the current project, and `-a <agent>`

@@ -23,12 +23,12 @@ agents.
 Install it with the [skills CLI](https://www.skills.sh/docs/cli):
 
 ```bash
-npx skills add smuniharish/mcp-capabilty-router --skill mcp-capability-router --skill mcp-capability-router-extend
+npx skills add smuniharish/mcp-capability-router --skill mcp-capability-router --skill mcp-capability-router-extend
 ```
 
 Or copy the complete `skills/mcp-capability-router` directory into a skills directory
 of your agent. The
-[installation guide](https://mcp-capabilty-router.readthedocs.io/en/latest/agent-skills/)
+[installation guide](https://mcp-capability-router.readthedocs.io/en/latest/agent-skills/)
 lists the directories each agent reads.
 
 ## Maintenance

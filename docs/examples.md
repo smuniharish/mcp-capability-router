@@ -5,7 +5,7 @@ gateway, durable and shared state, and OpenTelemetry.
 
 These programs use only the public API. Find them, with instructions for running
 them, in the
-[`examples`](https://github.com/smuniharish/mcp-capabilty-router/tree/HEAD/examples)
+[`examples`](https://github.com/smuniharish/mcp-capability-router/tree/HEAD/examples)
 directory of the repository. The demo servers run in process, so most examples need
 no network, no subprocess, and no credentials, and their output is verified in
 continuous integration. Most of them share this module:

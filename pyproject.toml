@@ -69,11 +69,11 @@ redis = ["purgatory[redis]>=3.0.2,<4"]
 all = ["mcp-capability-router[codemode,langchain,otel,redis]"]
 
 [project.urls]
-Homepage = "https://github.com/smuniharish/mcp-capabilty-router"
-Documentation = "https://mcp-capabilty-router.readthedocs.io/"
-Changelog = "https://github.com/smuniharish/mcp-capabilty-router/blob/master/CHANGELOG.md"
-Issues = "https://github.com/smuniharish/mcp-capabilty-router/issues"
-Repository = "https://github.com/smuniharish/mcp-capabilty-router"
+Homepage = "https://github.com/smuniharish/mcp-capability-router"
+Documentation = "https://mcp-capability-router.readthedocs.io/"
+Changelog = "https://github.com/smuniharish/mcp-capability-router/blob/master/CHANGELOG.md"
+Issues = "https://github.com/smuniharish/mcp-capability-router/issues"
+Repository = "https://github.com/smuniharish/mcp-capability-router"
 
 [dependency-groups]
 test = [

@@ -9,8 +9,8 @@ documentation, examples, and Agent Skills accurate.
 You need Python 3.12 through 3.14 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone https://github.com/smuniharish/mcp-capabilty-router.git
-cd mcp-capabilty-router
+git clone https://github.com/smuniharish/mcp-capability-router.git
+cd mcp-capability-router
 uv sync --all-extras --all-groups
 ```
 
