@@ -5,9 +5,9 @@ keeps tenants apart, how to handle credentials, and how to limit what agents can
 
 ## Isolate tenants with runtimes
 
-A runtime owns everything it uses: servers and their connections, the registry,
-retrieval caches, circuit breakers, rate limits, schedulers, and background tasks.
-Runtimes share nothing, so create one per tenant, agent, or trust boundary:
+The runtime manages its server connections and background tasks. Default
+in-memory state is kept per runtime. Create one runtime per tenant or trust
+boundary:
 
 ![Isolation](../assets/diagrams/isolation-light.png#only-light)
 ![Isolation](../assets/diagrams/isolation-dark.png#only-dark)
@@ -18,10 +18,11 @@ async with MCPRuntime() as tenant_a, MCPRuntime() as tenant_b:
     await tenant_b.register(RegisterServerRequest(server_id="crm", target=crm_for(tenant="b")))
 ```
 
-A tenant can retrieve and call only the capabilities of its own runtime. Sharing is
-always explicit: a durable registry or shared circuit-breaker storage passed to
-several runtimes. Share them only within one trust boundary, such as between replicas
-of the same service.
+Separate runtimes do not isolate infrastructure you share between them. Use
+separate credentials and state across trust boundaries, including any
+application-supplied registries, retrieval indexes, refresh state, circuit storage,
+and result-cache backends. Share these only within a trust boundary, such as
+between replicas serving the same tenant.
 
 ## Handle credentials
 
@@ -47,7 +48,7 @@ def crm_adapter() -> FastMCPAdapter:
 await runtime.register(RegisterServerRequest(server_id="crm", adapter_factory=crm_adapter))
 ```
 
-The router keeps credentials out of what it reports:
+The router omits credential-bearing fields and redacts common credential formats:
 
 - Validation errors name the invalid fields without repeating their values.
 - The `repr` of `RegisterServerRequest` and `FastMCPConfig` leaves out `target` and
@@ -57,9 +58,9 @@ The router keeps credentials out of what it reports:
 - Transport errors and FastMCP error replies lose the user
   information, query strings, and fragments of the URLs in their messages, and
   values labelled as credentials, such as `Authorization: Bearer …`, `password=…`,
-  or `"api_key": "…"`, become `[redacted]`. When a chained cause would still show
-  such a value, the router error drops the chain. A URL ends at whitespace, so a
-  password with a literal space cannot be recognized.
+  `"api_key": "…"`, or `"access_token": "…"`, become `[redacted]`. When a chained
+  cause would still show such a value, the router error drops the chain. A URL
+  ends at whitespace, so a password with a literal space cannot be recognized.
 - Router spans record server targets and resource URIs without user information,
   query strings, or fragments, and record tool arguments and results only with
   `OpenTelemetryConfig(capture_tool_content=True)`.
@@ -69,7 +70,7 @@ The router keeps credentials out of what it reports:
 What the router cannot redact:
 
 - An error message can contain arbitrary secret text without a recognizable label
-  or URL. Don't put secrets into server error messages.
+  or URL. Don't put secrets into server error messages or identifiers used in logs.
 - Libraries log on their own: HTTP clients can log request URLs, query strings
   included, and MCP servers launched over stdio write their own stderr. Keep secrets
   out of URLs, raise the level of loggers such as `httpx2` to `WARNING`, and
@@ -79,10 +80,12 @@ See [Observability](observability.md) for details.
 
 ## Restrict tools
 
-MCP tools can declare annotations, such as `readOnlyHint` and `destructiveHint`. The
-router exposes them as the `read_only`, `destructive`, `idempotent`, and `open_world`
-properties of `Tool`, so that policies can act on them. An interceptor enforces a
-policy for every caller, agent, application, or [gateway](gateway.md) client:
+MCP tools can declare annotations, such as `readOnlyHint` and `destructiveHint`.
+The router exposes them as the `read_only`, `destructive`, `idempotent`, and
+`open_world` properties of `Tool`. These are supplied by the server, not verified
+permissions. Use an application-owned allow-list when access must not depend on
+those annotations. The example below uses annotations from a trusted server to
+enforce a read-only policy in an interceptor:
 
 <!-- test -->
 ```python
@@ -168,6 +171,9 @@ Other controls:
 - Scope an agent to the servers it needs with `RouteToolsRequest(server_id=...)`,
   `CapabilityRoutingConfig(runtime=runtime, server_id=...)`, or a separate runtime.
 - Hide tools from routing with `where`, such as `where=lambda tool: not tool.destructive`.
+- Use `RegisterServerRequest(capability_filter=...)` for a rule that also
+  restricts execution. It applies to capabilities read from a durable registry,
+  even before the first refresh.
 - Require a human approval for destructive tools with LangChain's
   `HumanInTheLoopMiddleware`; see
   [Agent frameworks](integrations.md#combine-with-langchain-middleware).
@@ -198,7 +204,14 @@ cache = ToolResultCache(ToolResultCacheConfig(partition=lambda context: current_
 ```
 
 Here `current_user` is a `contextvars.ContextVar` that your application sets for each
-request.
+request. Run authorization interceptors before the cache so that a cache hit still
+goes through authorization.
+
+Each registration and replacement connection uses a separate cache namespace,
+even with a shared backing store. If upstream permissions can change without a
+reconnect, invalidate that server's cache when permissions change, or disable
+caching for the affected tools. Invalidation does not cancel calls already in
+progress, but subsequent calls do not reuse their results.
 
 ## Treat server content as untrusted
 

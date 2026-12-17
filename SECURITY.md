@@ -35,8 +35,8 @@ tools models may call. In production:
   injection;
 - pass credentials through targets or adapter factories, with the least privilege each
   server needs, and never through tool arguments or prompts;
-- isolate tenants in separate runtimes, and serve an MCP gateway only behind
-  authentication;
+- isolate tenants in separate runtimes with separate credentials and backing state,
+  and serve a network-accessible MCP gateway only behind authentication;
 - restrict or require approval for tools that change data, with interceptors or
   LangChain's human-in-the-loop middleware;
 - bound every server operation with `operation_timeout`, `max_concurrency`, and rate

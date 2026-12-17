@@ -81,10 +81,11 @@ class RegisterServerRequest(FrozenModel):
     """The resilience policy of the server; the runtime's when `None`."""
 
     capability_filter: CapabilityFilter | None = None
-    """Decides which of the server's capabilities the runtime keeps; all of them
-    when `None`. The others are left out of every refresh, so they are never
-    stored, retrieved, routed, or executed: blocking a tool here removes it for every
-    caller, which a per-request `where` cannot. For example,
+    """Decides which of the server's capabilities the runtime exposes; all of them
+    when `None`. This predicate applies during refresh and when the runtime uses
+    stored capabilities, including entries from a previous registration. It should
+    be side-effect free. Unlike a per-request `where`, it also restricts execution.
+    For example,
     `lambda capability: not isinstance(capability, Tool) or capability.read_only`
     keeps only the tools that declare themselves read-only."""
 

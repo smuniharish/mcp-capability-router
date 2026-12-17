@@ -21,8 +21,8 @@ The runtime provides:
   after a lost connection, and orderly shutdown;
 - **discovery and refresh**: keeping server capability metadata in the registry;
 - **retrieval**: ranking capability metadata against requests without calling servers;
-- the **resilience pipeline**: concurrency limits, interceptors, circuit breakers,
-  retries, rate limits, and timeouts around every server operation;
+- the **resilience pipeline**: default concurrency limits and circuit breakers,
+  with configurable interceptors, retries, rate limits, and timeouts;
 - **failure classification**, **health**, and **metrics**;
 - **agent integration**: middleware and LangChain tools that route calls through the
   runtime.
@@ -40,9 +40,10 @@ failure semantics across many servers.
 calling a server. Connections are opened when an operation needs them; registration
 or a query miss can trigger discovery when the configured refresh policy permits it.
 
-**Isolation by ownership.** A runtime owns its servers, connections, registry, caches,
-circuit breakers, and background tasks. Nothing is shared between runtimes unless the
-application points them at the same durable registry or circuit storage.
+**Isolation by ownership.** Each runtime manages its connections and background
+tasks. Default in-memory state is local to the runtime. An application can share
+registries, retrieval indexes, or other backing stores within a trust boundary;
+separate runtimes do not isolate a shared backend.
 
 **Classified failures.** Every failure is mapped to a category. The category decides
 whether an operation is retried and whether it counts toward a circuit breaker, so a
@@ -58,7 +59,8 @@ model and no randomness, so routing can be tested exactly and explained.
 
 ## Guarantees
 
-1. Retrieval never calls a server.
+1. Ranking uses stored metadata. A query miss can trigger discovery on servers
+   configured for refresh on a miss or explicitly named in the request.
 2. A failed discovery never removes capabilities from the registry. After a
    successful refresh that is not targeted, the registry holds exactly the
    capabilities that the server offers, as long as no other process changes them.

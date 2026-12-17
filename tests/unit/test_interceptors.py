@@ -26,6 +26,7 @@ from mcp_capability_router import (
     RegisterServerRequest,
     RuntimeConfig,
     ServerConnectionError,
+    ServerRequest,
     ToolResultCache,
     ToolResultCacheConfig,
 )
@@ -352,6 +353,53 @@ class TestToolResultCache:
         await cache.invalidate()
         await cache(InterceptorRequest(context=call(), call_next=counter))
         assert counter.calls == 3
+
+    async def test_invalidation_does_not_reuse_an_in_flight_result(self) -> None:
+        cache = ToolResultCache()
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def old_value() -> str:
+            started.set()
+            await release.wait()
+            return "previous"
+
+        request = InterceptorRequest(context=call(), call_next=Counter("current"))
+        async with asyncio.TaskGroup() as group:
+            leader = group.create_task(
+                cache(InterceptorRequest(context=call(), call_next=old_value))
+            )
+            await started.wait()
+            try:
+                await cache.invalidate(CacheInvalidationRequest(server_id="crm"))
+                async with asyncio.timeout(1):
+                    assert await cache(request) == "current"
+            finally:
+                release.set()
+
+        assert leader.result() == "previous"
+        assert await cache(request) == "current"
+
+    async def test_reconnect_caches_the_replacement_adapters_result(self) -> None:
+        first = FakeAdapter(
+            tools=[mcp_tool("search", "Search", annotations={"readOnlyHint": True})]
+        )
+        replacement = FakeAdapter()
+        adapters = iter((first, replacement))
+        async with MCPRuntime(RuntimeConfig(interceptors=[ToolResultCache()])) as runtime:
+            await runtime.register(
+                RegisterServerRequest(
+                    server_id="crm",
+                    adapter_factory=lambda: next(adapters),
+                    refresh=RefreshPolicy(on_register=True),
+                )
+            )
+            request = ExecuteRequest(capability_id="crm:tool:search")
+            assert await runtime.execute(request) == {"tool": "search", "arguments": {}}
+            await runtime.reconnect(ServerRequest(server_id="crm"))
+            assert await runtime.execute(request) == {"tool": "search", "arguments": {}}
+            assert await runtime.execute(request) == {"tool": "search", "arguments": {}}
+            assert [name for name, _ in replacement.calls] == ["connect", "call_tool"]
 
     async def test_serves_cached_results_through_the_runtime(self) -> None:
         adapter = FakeAdapter(

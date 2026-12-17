@@ -1,8 +1,7 @@
 # Performance
 
-The router adds little to the cost of an MCP call: the network and the server
-dominate. These measurements show the router's own overhead, with in-memory adapters
-and no network.
+These benchmarks measure the router's overhead with in-memory adapters. They
+exclude network and server time and do not measure model cost or answer quality.
 
 ## Benchmark results
 

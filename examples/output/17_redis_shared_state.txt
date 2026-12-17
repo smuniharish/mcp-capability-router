@@ -1,5 +1,8 @@
-a read-only result is cached once for every process:
+each process caches its own read-only result in Redis:
   first calls the server: search_customers
+  -> Acme Corp
+  -> Acme Corp
+  second calls the server: search_customers
   -> Acme Corp
   -> Acme Corp
 

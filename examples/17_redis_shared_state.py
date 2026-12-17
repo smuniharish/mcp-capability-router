@@ -1,4 +1,4 @@
-"""Share circuit state and cached tool results between processes through Redis.
+"""Store shared circuit state and connection-scoped tool results in Redis.
 
 Two runtimes stand in for two processes of the same service:
 
@@ -6,8 +6,8 @@ Two runtimes stand in for two processes of the same service:
   lives in Redis, so when one process sees a server fail, the circuit opens for
   every process and none of them keeps calling the failing server.
 - `ToolResultCache` caches the results of read-only tools in a
-  `ResultCacheStore`; `RedisResultCacheStore` below keeps them in Redis, so a
-  result fetched by one process serves the identical calls of every other.
+  `ResultCacheStore`; `RedisResultCacheStore` below gives both processes the
+  same backing store without reusing results across their connections.
 
 Requires the `redis` extra and a Redis server:
 
@@ -137,8 +137,8 @@ async def main() -> None:
                 )
             )
 
-        print("a read-only result is cached once for every process:")
-        for runtime in (first, second):
+        print("each process caches its own read-only result in Redis:")
+        for runtime in (first, first, second, second):
             result = await runtime.execute(
                 ExecuteRequest(
                     capability_id="crm:tool:search_customers", arguments={"query": "acme"}

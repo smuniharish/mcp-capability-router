@@ -298,7 +298,8 @@ TLS using the standard OpenTelemetry environment variables.
 
 Install the `redis` extra and set `MCP_ROUTER_EXAMPLE_REDIS_URL` to a dedicated
 example database. The example clears only its own cache and CRM breaker keys.
-Two runtimes demonstrate cross-process cache hits and circuit state.
+Two runtimes demonstrate shared circuit state and separate cache entries in the
+same Redis database.
 
 === "Program"
 

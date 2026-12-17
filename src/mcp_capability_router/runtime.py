@@ -33,7 +33,7 @@ from ._internal.ids import make_id
 from ._internal.metrics import ServerScopedSink
 from ._internal.naming import qualified_tool_name, split_qualified_tool_name
 from ._internal.pipeline import OperationPipeline
-from ._internal.servers import ServerHandle
+from ._internal.servers import ServerHandle, cache_connection
 from ._internal.sources import CapabilitySource, RegistryOperation
 from ._internal.templates import expand_template
 from ._internal.translation import redact_secrets
@@ -132,6 +132,7 @@ class _Server:
     source: CapabilitySource
     engine: RefreshEngine
     stack: contextlib.AsyncExitStack
+    capability_filter: CapabilityFilter | None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     active: bool = True
     disposed: bool = False
@@ -349,7 +350,7 @@ class MCPRuntime:
         except BaseException:
             await stack.aclose()
             raise
-        server = _Server(handle, policy, source, engine, stack)
+        server = _Server(handle, policy, source, engine, stack, request.capability_filter)
         self._servers[server_id] = server
         if store is not None:
             self._stores[id(store)] = server_id
@@ -730,7 +731,11 @@ class MCPRuntime:
             for candidate, tool_name in candidates
         ]
         found = await self.registry.get_many(CapabilityIdsRequest(capability_ids=tuple(ids)))
-        matches = [tool for key in ids if isinstance(tool := found.get(key), Tool) and allows(tool)]
+        matches = [
+            tool
+            for key in ids
+            if isinstance(tool := found.get(key), Tool) and self._allows(tool) and allows(tool)
+        ]
         if len(matches) > 1:
             servers = ", ".join(sorted(match.server_id for match in matches))
             msg = f"tool name {name!r} is ambiguous between servers: {servers}"
@@ -782,11 +787,22 @@ class MCPRuntime:
             return tool.name
         return qualified_tool_name(tool.server_id, tool.name)
 
+    def _allows(self, capability: Capability) -> bool:
+        server = self._servers.get(capability.server_id)
+        keep = server.capability_filter if server is not None else None
+        return keep is None or keep(capability)
+
+    async def _list_visible(self, request: RegistryListRequest) -> Sequence[Capability]:
+        candidates = await self.registry.list(request)
+        if not any(server.capability_filter is not None for server in self._servers.values()):
+            return candidates
+        return [capability for capability in candidates if self._allows(capability)]
+
     async def _rank(self, request: RetrieveRequest) -> list[Capability]:
         self._ensure_open()
         if request.server_id is not None:
             self._server(request.server_id)
-        candidates = await self.registry.list(
+        candidates = await self._list_visible(
             RegistryListRequest(server_id=request.server_id, type=request.type)
         )
         if request.where is not None:
@@ -809,7 +825,7 @@ class MCPRuntime:
     async def _resolve(self, capability_id: str) -> Capability:
         self._ensure_open()
         capability = await self.registry.get(CapabilityRequest(capability_id=capability_id))
-        if capability is None:
+        if capability is None or not self._allows(capability):
             msg = f"no capability {redact_secrets(capability_id)!r}; refresh its server first"
             raise CapabilityNotFoundError(msg)
         return capability
@@ -931,7 +947,12 @@ class MCPRuntime:
             capability=capability,
             arguments=arguments,
         )
-        return await self._pipeline.run(context, lambda: self._use(handle, use))
+        # A cache lookup precedes adapter leasing, so it needs the handle's current generation.
+        token = cache_connection.set((context, handle))
+        try:
+            return await self._pipeline.run(context, lambda: self._use(handle, use))
+        finally:
+            cache_connection.reset(token)
 
     async def _use[T](self, handle: ServerHandle, use: Callable[[MCPAdapter], Awaitable[T]]) -> T:
         broken: MCPAdapter | None = None

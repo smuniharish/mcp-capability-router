@@ -6,8 +6,10 @@ import asyncio
 import contextlib
 import inspect
 import logging
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 from ..contracts import AdapterFactory, MCPAdapter
 from ..errors import ConfigurationError, ServerNotFoundError
@@ -16,6 +18,8 @@ from .translation import redact_secrets
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
+
+    from ..contracts import OperationContext
 
 logger = logging.getLogger("mcp_capability_router")
 
@@ -62,6 +66,7 @@ class ServerHandle:
     def __init__(self, server_id: str, factory: AdapterFactory) -> None:
         """Create a handle that connects lazily."""
         self.server_id = server_id
+        self.cache_generation = uuid4().hex
         self._factory = factory
         self._current: _Connection | None = None
         self._retired: set[_Connection] = set()
@@ -270,6 +275,7 @@ class ServerHandle:
     def _retire(self) -> _Connection | None:
         connection, self._current = self._current, None
         if connection is not None:
+            self.cache_generation = uuid4().hex
             connection.retired.set()
             if not connection.leases:
                 connection.idle.set()
@@ -330,3 +336,8 @@ class ServerHandle:
                 )
             raise
         return adapter
+
+
+cache_connection: ContextVar[tuple[OperationContext, ServerHandle] | None] = ContextVar(
+    "cache_connection", default=None
+)

@@ -277,11 +277,11 @@ class RouterProvider(Provider):
         return self._runtime
 
     async def _capabilities(self, kind: CapabilityType) -> Sequence[Capability]:
-        capabilities = await self._runtime.registry.list(RegistryListRequest(type=kind))
+        capabilities = await self._runtime._list_visible(RegistryListRequest(type=kind))
         order = {server_id: index for index, server_id in enumerate(self._runtime.servers)}
         return sorted(
-            capabilities,
-            key=lambda c: (order.get(c.server_id, len(order)), c.capability_id),
+            (capability for capability in capabilities if capability.server_id in order),
+            key=lambda c: (order[c.server_id], c.capability_id),
         )
 
     async def _list_tools(self) -> Sequence[MCPTool]:

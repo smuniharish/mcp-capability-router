@@ -73,12 +73,16 @@ sandbox as defense in depth, not as authorization: keep write policies in interc
 
 ## Security
 
-The gateway can call every tool of every registered server.
+The gateway can call the tools exposed by each server's registration. Use
+`capability_filter` to restrict the catalog for everyone and interceptors for
+caller-specific authorization.
 
 - Serve it over HTTP only behind authentication, for example with FastMCP's `auth`.
   The router does not authenticate callers itself; authorization beyond that is up to
   your interceptors.
 - Serve one gateway per tenant or trust boundary, from that boundary's runtime.
+  Keep application-supplied stores and credentials separate across boundaries;
+  see [Isolation and security](security.md#isolate-tenants-with-runtimes).
 - `ToolResultCache` partitions results by the authorization context of the caller's
   access token (client, subject, scopes, resource, and claims such as a tenant or a
   role), so authenticated callers with different authorizations never share cached

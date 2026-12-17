@@ -5,50 +5,45 @@ hide:
 
 # mcp-capability-router
 
-**Give every agent the right MCP tools, resources, and prompts, from any number of
-servers, through one resilient runtime.**
+**Give your agent a short list of MCP tools for each request.**
 
-mcp-capability-router is an asyncio-first Python library that sits between your
-agents and your MCP servers, whatever framework the agents use. It discovers what
-each server offers, keeps that catalog current, ranks it against each request, and
-runs every server operation through concurrency limits, circuit breakers, retries,
-rate limits, and timeouts. An agent sees only the few tools that matter for the current turn,
-however many servers and tools you register.
+mcp-capability-router is an asyncio-first Python library that discovers tools,
+resources, and prompts across MCP servers. It ranks the catalog against a request
+so you can give your agent a shortlist instead of sending every tool schema on
+every turn. Use it from Python or expose the same runtime as an MCP gateway.
 
 ![Architecture](assets/diagrams/architecture-light.png#only-light)
 ![Architecture](assets/diagrams/architecture-dark.png#only-dark)
 
 <div class="grid cards" markdown>
 
--   :material-target:{ .lg .middle } **Only the relevant tools**
+-   :material-target:{ .lg .middle } **Rank a catalog locally**
 
     ---
 
-    BM25, dense, or hybrid retrieval with RetrievalLoom, optionally reranked, selects
-    the capabilities that
-    match each request, so models stay fast, inexpensive, and accurate with thousands of
-    tools.
+    RetrievalLoom uses local BM25 by default. Add an embedder for semantic or hybrid
+    search, or a reranker to reorder matches.
 
--   :material-sync:{ .lg .middle } **Always current**
+-   :material-sync:{ .lg .middle } **Choose when to refresh**
 
     ---
 
-    Discovery runs on registration, on a schedule, on change notifications, or
-    when a query finds nothing, and only what changed is written.
+    Configure discovery on registration, on a schedule, on server change
+    notifications where supported, or on a query miss.
 
--   :material-shield-check-outline:{ .lg .middle } **Resilient by default**
-
-    ---
-
-    Every server operation runs through a concurrency limit, interceptors, a
-    circuit breaker, retries, a rate limit, and a timeout.
-
--   :material-robot-outline:{ .lg .middle } **Any agent framework**
+-   :material-shield-check-outline:{ .lg .middle } **Set limits on server calls**
 
     ---
 
-    Ready-to-call tools for any framework, LangChain middleware for `create_agent`,
-    and an MCP gateway that serves the router to any MCP client.
+    Concurrency limits and circuit breakers apply by default. Configure retries,
+    rate limits, timeouts, and interceptors to suit your servers.
+
+-   :material-robot-outline:{ .lg .middle } **Bring your own agent framework**
+
+    ---
+
+    Use the Python tool interface, the optional LangChain middleware for
+    `create_agent`, or the gateway from an MCP client.
 
 </div>
 

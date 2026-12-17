@@ -259,9 +259,10 @@ identical calls share one in-flight request, and every caller receives its own c
 of the result. The cache runs outside circuit breaking, allowing a cached
 read while the server is down.
 
-Results are shared only within a partition. By default each authenticated gateway
-caller has its own, from a fingerprint of its access token's whole authorization
-context, including claims such as a tenant or a role; pass
+Results are shared only within a server connection and caller partition. By
+default each authenticated gateway caller has its own partition, from a fingerprint
+of its access token's authorization context, including claims such as a tenant or
+a role; pass
 `partition`, a function of the `OperationContext`, to separate tenants or users in
 another way. See [Isolation and security](security.md#keep-cached-results-apart).
 

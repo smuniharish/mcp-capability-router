@@ -46,8 +46,9 @@ app = FastAPI(lifespan=lifespan)
 ## Discovery
 
 - [ ] Choose a refresh policy for every server: `on_register` for servers that must
-      be ready at startup, `change_events` for servers that announce changes, and
-      `on_query_miss` with a long `interval` as a safety net.
+      be ready at startup, `on_server_change` for servers that announce changes,
+      `change_events` for application-provided events, and `on_query_miss` with a
+      long `interval` as a safety net.
 - [ ] To keep capabilities across restarts or share them between processes, use a
       durable registry, and let one process refresh each server.
 
@@ -67,6 +68,8 @@ app = FastAPI(lifespan=lifespan)
       through tool arguments.
 - [ ] Register only trusted servers, and scope local servers to the resources they
       need.
+- [ ] Keep application-supplied stores and credentials separate across trust
+      boundaries.
 - [ ] Restrict destructive tools with an interceptor, an allow-list, or human
       approval.
 

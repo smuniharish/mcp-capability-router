@@ -141,11 +141,21 @@ class TestMessages:
             f"rejected bearer {TOKEN} for crm",
             f"password={PASSWORD}; retrying",
             f"{{'X-Api-Key': '{TOKEN}', 'client_secret': \"{CLIENT_SECRET}\"}}",
+            f"token='{TOKEN}",
             f"PGPASSWORD={PASSWORD}",
         ],
     )
     def test_labelled_credentials_are_hidden(self, text: str) -> None:
         assert_hidden(redact_secrets(text))
+
+    def test_quoted_credentials_are_redacted_without_truncating_the_diagnostic(self) -> None:
+        text = (
+            'request failed: {"token": "sample value", '
+            r'"access_token": "one \"two\"", "status": 401}'
+        )
+        assert redact_secrets(text) == (
+            'request failed: {"token": "[redacted]", "access_token": "[redacted]", "status": 401}'
+        )
 
     def test_prose_is_unchanged(self) -> None:
         text = "a basic example: the token expired, check passwords; max_tokens=5"

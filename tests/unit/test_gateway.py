@@ -20,13 +20,18 @@ from mcp.shared.exceptions import MCPError
 from pydantic import ValidationError
 
 from mcp_capability_router import (
+    CapabilityNotFoundError,
+    CapabilityRequest,
     ConfigurationError,
     GatewayConfig,
+    InMemoryRegistry,
     InterceptorRequest,
     MCPRuntime,
     RefreshPolicy,
     RegisterServerRequest,
+    ResolveToolRequest,
     ResourceReadRequest,
+    RetrieveRequest,
     RouterProvider,
     RouterSearchConfig,
     RouterSearchTransform,
@@ -104,6 +109,42 @@ async def runtime() -> AsyncIterator[MCPRuntime]:
 
 
 class TestCatalogMode:
+    async def test_respects_the_current_allowlist_with_a_warm_registry(self) -> None:
+        registry = InMemoryRegistry()
+        config = RuntimeConfig(registry=registry)
+        async with MCPRuntime(config) as first:
+            await first.register(
+                RegisterServerRequest(
+                    server_id="demo",
+                    target=demo_server(),
+                    refresh=RefreshPolicy(on_register=True),
+                )
+            )
+
+        async with MCPRuntime(config) as runtime:
+            await runtime.register(
+                RegisterServerRequest(
+                    server_id="demo",
+                    target=demo_server(),
+                    capability_filter=lambda capability: (
+                        capability.capability_id == "demo:tool:add"
+                    ),
+                )
+            )
+            assert await runtime.resolve_tool(ResolveToolRequest(name="demo_fail")) is None
+            with pytest.raises(CapabilityNotFoundError):
+                await runtime.resolve(CapabilityRequest(capability_id="demo:tool:fail"))
+            ranked = await runtime.retrieve(RetrieveRequest(query="add two integers"))
+            assert [capability.capability_id for capability in ranked] == ["demo:tool:add"]
+            blocked = RetrieveRequest(
+                query="Always fail", where=lambda capability: capability.name == "fail"
+            )
+            assert await runtime.retrieve(blocked) == []
+            async with Client(runtime.as_mcp_server(CATALOG)) as client:
+                assert [tool.name for tool in await client.list_tools()] == ["demo_add"]
+                assert await client.list_resources() == []
+                assert await client.list_prompts() == []
+
     async def test_lists_every_capability(self, runtime: MCPRuntime) -> None:
         async with Client(runtime.as_mcp_server(CATALOG)) as client:
             tools = {tool.name: tool for tool in await client.list_tools()}

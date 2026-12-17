@@ -12,15 +12,12 @@
   <a href="https://github.com/smuniharish/mcp-capability-router/blob/HEAD/LICENSE"><img src="https://img.shields.io/pypi/l/mcp-capability-router" alt="License"></a>
 </p>
 
-**Give every agent the right MCP tools, resources, and prompts, from any number of
-servers, through one resilient runtime.**
+**Give your agent a short list of MCP tools for each request.**
 
-mcp-capability-router is an asyncio-first Python library that sits between your
-agents and your MCP servers, whatever framework the agents use. It discovers what
-each server offers, keeps that catalog current, ranks it against each request, and
-runs every server operation through concurrency limits, circuit breakers, retries,
-rate limits, and timeouts. An agent sees only the few tools that matter for the
-current turn, however many servers and tools you register.
+mcp-capability-router is an asyncio-first Python library that discovers tools,
+resources, and prompts across MCP servers. It ranks the catalog against a request
+so you can give your agent a shortlist instead of sending every tool schema on
+every turn. Use it from Python or expose the same runtime as an MCP gateway.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/smuniharish/mcp-capability-router/HEAD/docs/assets/diagrams/architecture-dark.png">
@@ -29,39 +26,37 @@ current turn, however many servers and tools you register.
 
 ## Features
 
-- **Only the relevant tools.** Retrieval selects the capabilities that match each
-  request, so models stay fast, inexpensive, and accurate with thousands of tools.
-  [RetrievalLoom](https://pypi.org/project/retrievalloom/) ranks with BM25 out of the
-  box, with no model and no service, fuses BM25 with any embedding model for hybrid
-  ranking, and reorders the matches with an optional cross-encoder reranker.
-- **Every MCP server.** Streamable HTTP, SSE, stdio, MCP configurations, and
+- **Rank a catalog without an embedding service.**
+  [RetrievalLoom](https://pypi.org/project/retrievalloom/) uses local BM25 by default.
+  Add an embedder for semantic or hybrid search, or an optional cross-encoder
+  to rerank matches.
+- **Connect to MCP servers.** Streamable HTTP, SSE, stdio, MCP configurations, and
   in-process servers through [FastMCP](https://gofastmcp.com), with lazy connections
   and automatic reconnection.
-- **Always current.** Discovery runs on registration, on a schedule, on
-  `list_changed` notifications, or when a query finds nothing, and writes only what
-  changed, through [refresh-engine](https://refresh-engine.readthedocs.io).
-- **Resilient by default.** Concurrency limits, interceptors, circuit breakers per
-  server and operation, retries, rate limits, and timeouts, built on
-  [purgatory](https://pypi.org/project/purgatory/),
+- **Choose when to refresh.** Refresh on registration, on a schedule, on
+  `list_changed` notifications from supported servers, or on a query miss.
+  [refresh-engine](https://refresh-engine.readthedocs.io) tracks what changed.
+- **Set limits on server calls.** Concurrency limits and circuit breakers apply by
+  default. Configure retries, rate limits, timeouts, and interceptors as needed.
+  The pipeline uses [purgatory](https://pypi.org/project/purgatory/),
   [tenacity](https://tenacity.readthedocs.io), and
-  [aiolimiter](https://aiolimiter.readthedocs.io). Failures are classified, so a
-  rejected tool call is never repeated and never opens a circuit.
-- **Any agent framework.** `route_tools` returns ready-to-call tools with a name, a
-  description, and a JSON schema, for the OpenAI SDK, Agno, CrewAI, or any other
-  framework. The `langchain` extra adds routing middleware for LangChain's
-  `create_agent` and LangGraph multi-agent systems, and LangChain tools for LangGraph.
+  [aiolimiter](https://aiolimiter.readthedocs.io).
+- **Bring your own agent framework.** `route_tools` returns callable tools with a
+  name, a description, and a JSON schema. Adapt them to your framework or use the
+  `langchain` extra for LangChain routing middleware and LangGraph tools.
 - **An MCP gateway.** `as_mcp_server` serves every registered server as one MCP
   server, with tool search, a full catalog, or an experimental code mode, so any MCP
   client gets routing and resilience.
-- **Isolated and observable.** One runtime per tenant shares nothing with others.
-  Health states, metrics for every operation, and standard logging.
+- **Runtime isolation.** Use a runtime per tenant and keep credentials and any
+  application-supplied stores separate across trust boundaries.
+- **See what happened.** Inspect server health and collect operation metrics,
+  logs, and OpenTelemetry spans.
 - **Typed and extensible.** Fully type-annotated ABCs for registries, retrievers,
   adapters, and interceptors, with reusable conformance tests.
 - **Application-owned infrastructure.** Supply refresh StateStores, event publishers,
   fingerprints, FastMCP clients, RetrievalLoom stores, embedders, rerankers, or
-  result-cache stores. Keep the index across restarts or in a Qdrant server, share
-  circuits in Redis, and export
-  OpenTelemetry spans, recorded by default with no duplicates.
+  result-cache stores. Keep the index across restarts with a durable store such
+  as Qdrant, or share circuit state across replicas with Redis.
 
 ## Installation
 
@@ -174,9 +169,9 @@ to add resilience, refresh policies, and observability.
 
 ## Performance
 
-The router's overhead is small next to real MCP calls: in-process BM25 ranks 1,000
-capabilities in a few milliseconds, and an operation passes through the whole
-resilience pipeline in a few microseconds. See
+In the in-memory benchmark, a warm BM25 query over 1,000 capabilities took
+24 ms (median). Dispatch through the resilience pipeline took 19 µs (median)
+with 1,000 registered tools. These measurements exclude server and network time. See
 [Performance](https://mcp-capability-router.readthedocs.io/en/latest/guides/performance/)
 for the measurements and tuning advice.
 

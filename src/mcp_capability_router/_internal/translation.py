@@ -116,10 +116,11 @@ _URL = re.compile(r"(?P<scheme>[a-zA-Z][\w+.-]*://)(?P<body>[^\s'\"<>]*)")
 _HOST = re.compile(r"(?:\[[0-9A-Fa-f:.]*\]|[\w.~%-]*)(?::\d*)?")
 _CREDENTIAL = re.compile(
     r"(?i)(?P<label>\b[\w-]*(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key"
-    r"|authorization)[\w-]*['\"]?\s*[=:]\s*['\"]?(?:(?:bearer|basic)\s+)?"
-    r"|\b(?:token|[\w-]*(?:api|access|auth|refresh|id|client)[_-]token)\s*[=:]\s*['\"]?"
+    r"|authorization)[\w-]*['\"]?\s*[=:]\s*(?:(?:bearer|basic)\s+)?"
+    r"|\b(?:token|[\w-]*(?:api|access|auth|refresh|id|client)[_-]token)['\"]?\s*[=:]\s*"
     r"(?:(?:bearer|basic)\s+)?"
-    r"|\bbearer\s+)(?P<value>[^\s'\",;&}]+)"
+    r"|\bbearer\s+)"
+    r"""(?P<value>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|['"]?[^\s'",;&}]+)"""
 )
 
 
@@ -134,6 +135,13 @@ def _redact_url(match: re.Match[str]) -> str:
     return match["scheme"] + re.split(r"[?#]", body, maxsplit=1)[0]
 
 
+def _redact_credential(match: re.Match[str]) -> str:
+    value = match["value"]
+    quote = value[0] if value[0] in "'\"" else ""
+    closing = quote if value[-1] == quote else ""
+    return f"{match['label']}{quote}[redacted]{closing}"
+
+
 def redact_secrets(message: str) -> str:
     """Remove the credentials in `message`: those of URLs, and labelled ones.
 
@@ -145,7 +153,7 @@ def redact_secrets(message: str) -> str:
     A URL ends at whitespace, so a literal space in a password cannot be recognized.
     """
     message = _URL.sub(_redact_url, message)
-    return _CREDENTIAL.sub(r"\g<label>[redacted]", message)
+    return _CREDENTIAL.sub(_redact_credential, message)
 
 
 def _transport(error: BaseException) -> str:

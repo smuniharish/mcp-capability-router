@@ -2,16 +2,15 @@
 
 ## Isolation
 
-- One `MCPRuntime` per tenant, agent, or trust boundary. A runtime owns its servers,
-  connections, registry, caches, circuits, limits, and background tasks, and shares
-  none of them.
-- Sharing is explicit: a durable registry or a shared circuit-breaker factory passed
-  to several runtimes. Share only within one trust boundary.
+- Use one `MCPRuntime` per tenant or trust boundary. Default in-memory state is
+  local to the runtime; separate runtimes do not isolate a shared backend.
+- Keep credentials and backing state separate across trust boundaries, including
+  custom registries, retrieval indexes, refresh state, circuit storage, and caches.
 - Scope agents to the servers they need with `RouteToolsRequest(server_id=...)`,
   or `CapabilityRoutingConfig(runtime=runtime, server_id=...)` from
   `mcp_capability_router.integrations.langchain`.
-- A gateway from `as_mcp_server` can call every registered tool: serve it over
-  HTTP only behind authentication.
+- A gateway from `as_mcp_server` can call the tools exposed by each server's
+  registration. Serve it over HTTP only behind authentication.
 
 ## Credentials
 
@@ -51,7 +50,8 @@ async def read_only(request: InterceptorRequest) -> Any:
 ```
 
 - Annotations are hints from the server; prefer explicit allow-lists of capability
-  IDs for servers you do not control.
+  IDs for authorization. Set `RegisterServerRequest(capability_filter=...)` to
+  restrict both discovery and use of capabilities already in the registry.
 - Require human approval for destructive tools with LangChain's
   `HumanInTheLoopMiddleware` and a checkpointer.
 - Bound runaway agents with `RuntimeConfig.max_concurrency`, and the policy's

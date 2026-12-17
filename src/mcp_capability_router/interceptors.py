@@ -12,6 +12,7 @@ from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
+from uuid import uuid4
 
 from fastmcp.client.client import CallToolResult
 from pydantic import Field
@@ -25,6 +26,7 @@ from ._internal.model import (
     ServerId,
     Text,
 )
+from ._internal.servers import cache_connection
 from .contracts import Interceptor, InterceptorRequest, Operation, OperationContext
 from .models import Tool
 
@@ -90,9 +92,9 @@ _STORE_CONFIG = FieldValidator(
 class ResultCacheStore(ABC):
     """Stores the cached results of `ToolResultCache`.
 
-    `InMemoryResultCacheStore` is the default. Subclass it to share cached results
-    between processes, for example in Redis; the store decides how to serialize
-    the results. Keys start with the server ID followed by a colon.
+    `InMemoryResultCacheStore` is the default. Subclass it to store results in
+    another backend, for example Redis; the store decides how to serialize them.
+    Keys start with the server ID followed by a colon.
     """
 
     @abstractmethod
@@ -238,6 +240,8 @@ class ToolResultCache(Interceptor):
     own.
     Errors and `None` results are not cached. Every caller receives its own copy
     of a cached `CallToolResult`, so changing one never changes the cache.
+    Replacement connections and new registrations use a new cache namespace,
+    even when the backing store is shared.
 
     Add it to the runtime's interceptors; it runs before the circuit breaker, so a
     cached result is returned even while the server is unavailable.
@@ -258,6 +262,8 @@ class ToolResultCache(Interceptor):
         self._cacheable = config.cacheable if config.cacheable is not None else _read_only
         self._partition = config.partition if config.partition is not None else caller_partition
         self._pending: dict[str, asyncio.Future[Any]] = {}
+        self._epoch = ""
+        self._server_epochs: dict[str, str] = {}
 
     @property
     def config(self) -> ToolResultCacheConfig:
@@ -272,6 +278,11 @@ class ToolResultCache(Interceptor):
     async def invalidate(self, request: CacheInvalidationRequest | None = None) -> None:
         """Drop the cached results of one server, or of every server."""
         server_id = request.server_id if request is not None else None
+        if server_id is None:
+            self._epoch = uuid4().hex
+            self._server_epochs.clear()
+        else:
+            self._server_epochs[server_id] = uuid4().hex
         await self._store.clear(
             CacheClearRequest(prefix=f"{server_id}:" if server_id is not None else "")
         )
@@ -279,7 +290,8 @@ class ToolResultCache(Interceptor):
     async def __call__(self, request: InterceptorRequest, /) -> Any:
         """Return the cached result of the call, or make the call and cache it."""
         context, call_next = request.context, request.call_next
-        key = self._key(context)
+        generation = self._generation(context)
+        key = self._key(context, generation)
         if key is None:
             return await call_next()
         cached = await self._store.get(CacheKeyRequest(key=key))
@@ -308,13 +320,18 @@ class ToolResultCache(Interceptor):
             raise
         else:
             future.set_result(result)
-            if result is not None:
+            if result is not None and generation == self._generation(context):
                 await self._store.set(CacheSetRequest(key=key, value=_fresh(result), ttl=self._ttl))
             return result
         finally:
             del self._pending[key]
 
-    def _key(self, context: OperationContext) -> str | None:
+    def _generation(self, context: OperationContext) -> tuple[str, str]:
+        scope = cache_connection.get()
+        connection = scope[1].cache_generation if scope is not None and scope[0] is context else ""
+        return self._server_epochs.get(context.server_id, self._epoch), connection
+
+    def _key(self, context: OperationContext, generation: tuple[str, str]) -> str | None:
         tool = context.capability
         if (
             context.operation is not Operation.CALL_TOOL
@@ -329,7 +346,7 @@ class ToolResultCache(Interceptor):
         except (TypeError, ValueError):
             return None
         partition = self._partition(context)
-        digest = hashlib.sha256(f"{partition}\0{arguments}".encode()).hexdigest()
+        digest = hashlib.sha256("\0".join((*generation, partition, arguments)).encode()).hexdigest()
         return f"{tool.server_id}:{tool.capability_id}:{digest}"
 
 
