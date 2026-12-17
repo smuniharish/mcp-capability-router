@@ -13,7 +13,7 @@ license: Apache-2.0
 compatibility: Python 3.12 through 3.14, mcp-capability-router 3.0, async application lifecycle.
 metadata:
   author: S. Muni Harish
-  version: "3.0.0"
+  version: "3.0.1"
   documentation: https://mcp-capability-router.readthedocs.io/
 ---
 

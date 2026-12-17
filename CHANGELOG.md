@@ -6,6 +6,16 @@ All notable changes are recorded here using
 
 ## Unreleased
 
+## [3.0.1]
+
+### Fixed
+
+- Apply the current capability filter to stored capabilities before exposing or
+  executing them.
+- Scope cached results to the server connection and invalidation generation so
+  old or in-flight results cannot be reused after a change.
+- Redact quoted credential fields in upstream error messages.
+
 ### Added
 
 - `RefreshPolicy(on_server_change=True)` refreshes a server when it announces a
@@ -35,10 +45,10 @@ All notable changes are recorded here using
 
 ### Changed
 
-- **Breaking API change for callers and extensions:** registry mutations and
-  lookups, retriever eviction, adapter resource reads, embedding, cache store
-  operations, routed-tool calls, and refresh-state factories now take typed
-  request objects instead of scalar arguments or raw collections. See
+- Registry mutations and lookups, retriever eviction, adapter resource reads,
+  embedding, cache store operations, routed-tool calls, and refresh-state
+  factories now take typed request objects instead of scalar arguments or raw
+  collections. See
   [Extending the router](https://mcp-capability-router.readthedocs.io/en/latest/guides/extending/).
 - Construct `RetryAfterWait` with `RetryAfterWaitConfig`. The configured maximum
   applies to both the server's `Retry-After` delay and the fallback.
@@ -284,6 +294,8 @@ All notable changes are recorded here using
 
 - Initial release.
 
+[Unreleased]: https://github.com/smuniharish/mcp-capability-router/compare/v3.0.1...HEAD
+[3.0.1]: https://github.com/smuniharish/mcp-capability-router/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/smuniharish/mcp-capability-router/compare/v2.0.1...v3.0.0
 [2.0.1]: https://github.com/smuniharish/mcp-capability-router/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/smuniharish/mcp-capability-router/compare/v1.0.2...v2.0.0

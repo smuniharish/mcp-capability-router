@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "mcp-capability-router"
-version = "3.0.0"
+version = "3.0.1"
 description = "Framework-agnostic, asyncio-first capability routing for MCP tools, resources, and prompts."
 readme = "README.md"
 requires-python = ">=3.12,<3.15"
