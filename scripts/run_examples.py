@@ -24,17 +24,17 @@ ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / "examples"
 OUTPUT = EXAMPLES / "output"
 REQUIRES = {
-    "08_semantic_retrieval.py": "MCP_ROUTER_EXAMPLE_EMBEDDINGS",
-    "10_agent_middleware.py": "MCP_ROUTER_EXAMPLE_MODEL",
-    "12_agent_swarm.py": "MCP_ROUTER_EXAMPLE_MODEL",
-    "13_postgres_registry.py": "MCP_ROUTER_EXAMPLE_POSTGRES_DSN",
-    "14_stdio_servers.py": "MCP_ROUTER_EXAMPLE_NODE",
-    "17_redis_shared_state.py": "MCP_ROUTER_EXAMPLE_REDIS_URL",
-    "18_durable_index.py": "MCP_ROUTER_EXAMPLE_EMBEDDINGS",
-    "22_any_framework.py": "MCP_ROUTER_EXAMPLE_OPENAI_MODEL",
-    "23_gateway_agent.py": "MCP_ROUTER_EXAMPLE_MODEL",
-    "24_browser_automation.py": "MCP_ROUTER_EXAMPLE_BROWSER",
-    "25_official_servers.py": "MCP_ROUTER_EXAMPLE_OFFICIAL_SERVERS",
+    "08_semantic_retrieval.py": ("MCP_ROUTER_EXAMPLE_EMBEDDINGS",),
+    "10_agent_middleware.py": ("MCP_ROUTER_EXAMPLE_MODEL",),
+    "12_agent_swarm.py": ("MCP_ROUTER_EXAMPLE_MODEL",),
+    "13_postgres_registry.py": ("MCP_ROUTER_EXAMPLE_POSTGRES_DSN",),
+    "14_stdio_servers.py": ("MCP_ROUTER_EXAMPLE_NODE",),
+    "17_redis_shared_state.py": ("MCP_ROUTER_EXAMPLE_REDIS_URL",),
+    "18_durable_index.py": ("MCP_ROUTER_EXAMPLE_EMBEDDINGS", "MCP_ROUTER_EXAMPLE_QDRANT_URL"),
+    "22_any_framework.py": ("MCP_ROUTER_EXAMPLE_OPENAI_MODEL",),
+    "23_gateway_agent.py": ("MCP_ROUTER_EXAMPLE_MODEL",),
+    "24_browser_automation.py": ("MCP_ROUTER_EXAMPLE_BROWSER",),
+    "25_official_servers.py": ("MCP_ROUTER_EXAMPLE_OFFICIAL_SERVERS",),
 }
 VARIABLE_OUTPUT = {
     "08_semantic_retrieval.py",
@@ -115,9 +115,9 @@ def main() -> int:
     arguments = parser.parse_args()
     failures = 0
     for example in sorted(EXAMPLES.glob("[0-9][0-9]_*.py")):
-        variable = REQUIRES.get(example.name)
-        if variable is not None and not os.environ.get(variable):
-            print(f"skip  {example.name} (set {variable} to run it)")
+        missing = [name for name in REQUIRES.get(example.name, ()) if not os.environ.get(name)]
+        if missing:
+            print(f"skip  {example.name} (set {' and '.join(missing)} to run it)")
             continue
         if not check(example, arguments.update):
             failures += 1

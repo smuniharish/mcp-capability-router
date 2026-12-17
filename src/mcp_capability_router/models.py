@@ -147,8 +147,9 @@ class Resource(Capability):
         mime_type: MIME type of the content, if declared.
     """
 
+    capability_id: str = field(repr=False)
     type: CapabilityType = field(default=CapabilityType.RESOURCE, init=False)
-    uri: str
+    uri: str = field(repr=False)
     mime_type: str | None = None
 
 
@@ -164,8 +165,9 @@ class ResourceTemplate(Capability):
         mime_type: MIME type of the content, if declared.
     """
 
+    capability_id: str = field(repr=False)
     type: CapabilityType = field(default=CapabilityType.RESOURCE_TEMPLATE, init=False)
-    uri_template: str
+    uri_template: str = field(repr=False)
     mime_type: str | None = None
 
 

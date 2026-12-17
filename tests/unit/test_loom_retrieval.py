@@ -42,7 +42,7 @@ from mcp_capability_router import (
 )
 from mcp_capability_router import retrieval as retrieval_module
 from mcp_capability_router.retrieval import _CapabilityTokenizer, _document_id, _terms, _words
-from tests.support import Gate, capability_ids, prompt, resource, settle, tool
+from tests.support import Gate, capability_ids, prompt, resource, settle, shared_vector_store, tool
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Sequence
@@ -899,9 +899,9 @@ class TestLifecycle:
         assert retriever.engine is None
         assert closes.calls == 1
 
-    @pytest.mark.parametrize("fail", [False, True])
+    @pytest.mark.parametrize("interrupt", [None, "failure", "cancellation"])
     async def test_sqlite_connections_close_across_restarts(
-        self, monkeypatch: pytest.MonkeyPatch, fail: bool
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, interrupt: str | None
     ) -> None:
         opened: list[aiosqlite.Connection] = []
         connect = aiosqlite.connect
@@ -915,28 +915,38 @@ class TestLifecycle:
         initialize = Gate(
             monkeypatch,
             "initialize",
-            released=True,
-            error=OSError("startup failed") if fail else None,
+            released=interrupt != "cancellation",
+            error=OSError("startup failed") if interrupt == "failure" else None,
         )
         closes = Gate(monkeypatch, "close")
-        retriever = LoomRetriever()
+        retriever = loom(resources=EngineResources(data_dir=tmp_path))
         for cycle in (1, 2):
+            previous_connections = len(opened)
             operation = asyncio.create_task(retriever.retrieve(email()))
-            if fail:
-                await closes.reached(cycle)
-            else:
+            if interrupt == "cancellation":
+                await initialize.reached(cycle)
+                operation.cancel()
+                initialize.release.set()
+            elif interrupt is None:
                 assert capability_ids(await operation) == ["s:tool:send_email"]
                 operation = asyncio.create_task(retriever.close())
-                await closes.reached(cycle)
-            assert len(opened) == cycle
-            assert opened[-1]._connection is not None
+            await closes.reached(cycle)
+            held_open = any(
+                connection._connection is not None for connection in opened[previous_connections:]
+            )
             closes.release.set()
-            if fail:
+            if interrupt == "failure":
                 with pytest.raises(OSError, match="startup failed"):
                     await operation
+            elif interrupt == "cancellation":
+                with pytest.raises(asyncio.CancelledError):
+                    await operation
+                initialize.release.clear()
             else:
                 await operation
+            assert held_open
             assert all(connection._connection is None for connection in opened)
+            assert retriever.engine is None
             closes.release.clear()
         assert initialize.calls == closes.calls == 2
         await retriever.close()
@@ -985,27 +995,38 @@ class TestEmbeddings:
     async def test_a_restarted_retriever_reuses_stored_documents(self, tmp_path: Path) -> None:
         embedder = WordEmbedder()
         resources = EngineResources(data_dir=tmp_path)
-        first = loom(embedder=embedder, resources=resources)
-        assert capability_ids(
-            await first.retrieve(
-                CandidateRetrievalRequest(query="send email", candidates=catalog(), limit=1)
-            )
-        ) == ["s:tool:send_email"]
-        await first.close()
-        embedded = len(embedder.documents)
-        second = loom(embedder=embedder, resources=resources)
-        assert capability_ids(
-            await second.retrieve(
-                CandidateRetrievalRequest(query="read file", candidates=catalog(), limit=1)
-            )
-        ) == ["s:tool:read_file"]
-        assert len(embedder.documents) == embedded
-        others = [c for c in catalog() if c.capability_id != "s:tool:send_email"]
-        ranked = await second.retrieve(
-            CandidateRetrievalRequest(query="send email", candidates=others, limit=len(others))
-        )
-        assert set(capability_ids(ranked)) <= set(capability_ids(others))
-        await second.close()
+        # The vector store outlives both engines, like the server-backed store
+        # in the example test. The engines reopen the real metadata database.
+        async with shared_vector_store(dimensions=len(VOCABULARY) + 1) as store:
+            components = Components(vector_store=store)
+            first = loom(embedder=embedder, resources=resources, components=components)
+            try:
+                assert capability_ids(
+                    await first.retrieve(
+                        CandidateRetrievalRequest(query="send email", candidates=catalog(), limit=1)
+                    )
+                ) == ["s:tool:send_email"]
+            finally:
+                await first.close()
+            embedded = len(embedder.documents)
+            assert embedded == len(catalog())
+            second = loom(embedder=embedder, resources=resources, components=components)
+            try:
+                assert capability_ids(
+                    await second.retrieve(
+                        CandidateRetrievalRequest(query="read file", candidates=catalog(), limit=1)
+                    )
+                ) == ["s:tool:read_file"]
+                assert len(embedder.documents) == embedded
+                others = [c for c in catalog() if c.capability_id != "s:tool:send_email"]
+                ranked = await second.retrieve(
+                    CandidateRetrievalRequest(
+                        query="send email", candidates=others, limit=len(others)
+                    )
+                )
+                assert set(capability_ids(ranked)) <= set(capability_ids(others))
+            finally:
+                await second.close()
 
 
 class TestComponents:

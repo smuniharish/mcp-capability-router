@@ -51,7 +51,7 @@ class CacheInvalidationRequest(FrozenModel):
 class CacheSetRequest:
     """A cache key, value, and time to live in seconds."""
 
-    key: str
+    key: str = field(repr=False)
     value: Any = field(repr=False)
     ttl: float
 

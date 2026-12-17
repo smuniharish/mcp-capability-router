@@ -144,7 +144,7 @@ def test_extension_requests_hide_sensitive_values_in_repr() -> None:
     requests = (
         AdapterToolRequest(name="t", arguments={"secret": secret}),
         AdapterPromptRequest(name="p", arguments={"secret": secret}),
-        CacheSetRequest(key="s:key", value=secret, ttl=60),
+        CacheSetRequest(key=f"s:{secret}", value=secret, ttl=60),
         CandidateRetrievalRequest(query=secret, candidates=[], limit=1),
         InterceptorRequest(context=context, call_next=next_call),
         ResourceReadRequest(uri=f"https://example.test?token={secret}"),

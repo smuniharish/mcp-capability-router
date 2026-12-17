@@ -43,8 +43,9 @@ runtime = MCPRuntime(
 )
 ```
 
-- Without `retry`, each operation makes one attempt. The runtime always re-raises the
-  last error, never a tenacity `RetryError`.
+- Without `retry`, each operation makes one attempt. With it, only transient
+  failures are eligible for retries; the configured predicate can narrow that set.
+  The runtime re-raises the last failure instead of invoking a retry exhaustion callback.
 - Without `circuit_breaker`, each server gets in-memory circuits (5 failures, 30
   seconds), discarded on unregister. A shared factory, for example with
   `AsyncRedisUnitOfWork(url)` from the router's `redis` extra,
@@ -55,13 +56,16 @@ runtime = MCPRuntime(
 - `deadline` bounds a whole operation, including slot waits and every retry. Use it
   when a framework (LangChain tools, the gateway) makes the call, so it cannot be
   wrapped in `asyncio.timeout`. Its expiry is not retried and does not count toward
-  the circuit.
+  the circuit. Router metric writes use the same deadline without replacing an
+  already completed operation's result or error.
 
 ## Classification
 
 | Retried and counted by circuits | Never retried, never counted |
 | --- | --- |
-| `ServerConnectionError`, `ConnectionError`, `TimeoutError`, `ServerUnavailableError`, `RateLimitError`, `ResourceReadError`, `PromptRetrievalError`, unknown exceptions | `AuthenticationError`, `AuthorizationError`, `InvalidRequestError`, `ConfigurationError`, `ServerNotFoundError`, `CapabilityTypeError`, `RuntimeClosedError`, `CapabilityNotFoundError`, `ProtocolError`, `DiscoveryError`, `ToolExecutionError`, cancellation |
+| `ServerConnectionError`, `ConnectionError`, `TimeoutError`, `ServerUnavailableError`, `RateLimitError` | `AuthenticationError`, `AuthorizationError`, `InvalidRequestError`, `ConfigurationError`, `ServerNotFoundError`, `CapabilityTypeError`, `RuntimeClosedError`, `CapabilityNotFoundError`, `ProtocolError`, `DiscoveryError`, `ToolExecutionError`, `ResourceReadError`, `PromptRetrievalError`, cancellation |
+
+Unknown exceptions count against the circuit but are not retried.
 
 `categorize_failure(error)` returns the `FailureCategory`; `is_retryable(error)`
 returns whether to retry. A `RefreshError` is categorized by its cause.

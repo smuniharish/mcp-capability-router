@@ -191,35 +191,26 @@ rankings it reorders and best kept to a small `fetch_limit`.
 
 ### A durable or shared index
 
-`EngineResources` with a `data_dir` keeps the index in files. A restarted process
-finds its capabilities unchanged and embeds none of them again:
+`EngineResources` with a `data_dir` keeps the index in files. For durable dense
+retrieval on Python 3.13 and newer, use a Qdrant server alongside the data
+directory, as shown below. The local persistence mode in `qdrant-client` 1.20.1
+leaves a SQLite probe connection unclosed.
+
+Keep the metadata directory and vector store across restarts so unchanged
+capabilities do not need to be embedded again:
 
 ```python
 from pathlib import Path
 
-from retrievalloom import EngineResources
-
-retriever = LoomRetriever(
-    LoomRetrieverConfig(
-        embedder=embedder,
-        resources=EngineResources(data_dir=Path("var/capability-index")),
-    )
-)
-```
-
-RetrievalLoom `Components` replace the engine's stores, for example with a Qdrant
-server that every process of a service ranks against:
-
-```python
-from qdrant_client import AsyncQdrantClient
-from retrievalloom import Components, Scope
+from retrievalloom import Components, EngineResources, Scope
 from retrievalloom.index.vector import QdrantVectorStore
 
-store = QdrantVectorStore(client=AsyncQdrantClient(url="http://localhost:6333"))
+store = QdrantVectorStore(url="http://localhost:6333")
 retriever = LoomRetriever(
     LoomRetrieverConfig(
         embedder=embedder,
         components=Components(vector_store=store),
+        resources=EngineResources(data_dir=Path("var/capability-index")),
         scope=Scope(tenant_id="mcp-capability-router", collection="support_capabilities"),
     )
 )

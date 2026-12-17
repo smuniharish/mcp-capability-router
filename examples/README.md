@@ -81,7 +81,7 @@ These examples run only when their environment variable is set:
 | `14_stdio_servers.py` | `MCP_ROUTER_EXAMPLE_NODE=1` | Node.js with `npx` |
 | `16_opentelemetry.py` | Optional `OTEL_EXPORTER_OTLP_ENDPOINT` | An OTLP collector; unset for in-memory output |
 | `17_redis_shared_state.py` | `MCP_ROUTER_EXAMPLE_REDIS_URL` | A dedicated Redis database |
-| `18_durable_index.py` | `MCP_ROUTER_EXAMPLE_EMBEDDINGS`, optional `MCP_ROUTER_EXAMPLE_QDRANT_URL` | As for example 08; a Qdrant server to share the index |
+| `18_durable_index.py` | `MCP_ROUTER_EXAMPLE_EMBEDDINGS` and `MCP_ROUTER_EXAMPLE_QDRANT_URL` | As for example 08, plus a Qdrant server |
 | `22_any_framework.py` | `MCP_ROUTER_EXAMPLE_OPENAI_MODEL`, such as `gpt-5.4-mini` | `OPENAI_API_KEY`, optionally `OPENAI_BASE_URL` |
 | `24_browser_automation.py` | `MCP_ROUTER_EXAMPLE_BROWSER`, such as `chromium` or `msedge` | Node.js with `npx` and a browser Playwright can drive |
 | `25_official_servers.py` | `MCP_ROUTER_EXAMPLE_OFFICIAL_SERVERS=1` | uv with `uvx`, Node.js with `npx`, and network access; behind a TLS-intercepting proxy, `SSL_CERT_FILE` |

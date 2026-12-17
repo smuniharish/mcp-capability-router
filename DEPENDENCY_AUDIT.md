@@ -103,7 +103,10 @@ File-backed Qdrant has a separate upstream defect. In `qdrant-client` 1.20.1,
 safety. Its context manager manages transactions but does not close the
 connection, so Python 3.13 and newer can report a `ResourceWarning` when the
 probe is finalized. The router does not own the probe and cannot close it.
-Neither the current release nor the upstream default branch contains a fix.
-For durable dense indexes, the existing
+PyPI had no newer release at the time of this audit. Core and matrix tests
+reopen a real SQLite metadata store with a separate in-memory vector store.
+The Examples workflow also runs the durable-index assertions against a real
+Qdrant server, including restart without re-embedding and collection cleanup.
+For durable dense indexes, the
 [Qdrant server configuration](https://mcp-capabilty-router.readthedocs.io/en/latest/guides/retrieval/#a-durable-or-shared-index)
 avoids the local probe without changing warning handling.

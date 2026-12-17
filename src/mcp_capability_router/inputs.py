@@ -122,7 +122,7 @@ class RefreshServersRequest(FrozenModel):
     """The refresh mode. When `None`, `TARGETED` if `resource_ids` or `selector`
     is given, otherwise `INCREMENTAL`, which refreshes what changed."""
 
-    resource_ids: frozenset[NonEmptyText] = frozenset()
+    resource_ids: frozenset[NonEmptyText] = Field(default=frozenset(), repr=False)
     """Capability IDs to refresh."""
 
     selector: ResourceSelector | None = None
@@ -219,7 +219,7 @@ class ResourceTemplateRequest(FrozenModel):
     and names that the template does not use are rejected.
     """
 
-    capability_id: NonEmptyText
+    capability_id: NonEmptyText = Field(repr=False)
     """The ID of the resource template."""
 
     arguments: Mapping[str, Text | tuple[Text, ...]] = Field(default={}, repr=False)

@@ -248,6 +248,7 @@ class MCPRuntime:
         self._stores: dict[int, str] = {}
         self._servers: dict[str, _Server] = {}
         self._closed = False
+        self._shutdown_complete = asyncio.Event()
         # The handles that `close` shut down, which a cancelled close leaves closing.
         self._shut_down: list[ServerHandle] = []
 
@@ -809,7 +810,7 @@ class MCPRuntime:
         self._ensure_open()
         capability = await self.registry.get(CapabilityRequest(capability_id=capability_id))
         if capability is None:
-            msg = f"no capability {capability_id!r}; refresh its server first"
+            msg = f"no capability {redact_secrets(capability_id)!r}; refresh its server first"
             raise CapabilityNotFoundError(msg)
         return capability
 
@@ -825,14 +826,15 @@ class MCPRuntime:
         timeout cancels `close`, the adapters still in use start closing
         immediately, without being waited for, and the registry, the retriever,
         and the circuit breakers are still released. Cancellation waits for that
-        final cleanup to finish. Calling `close` again waits for the adapters still
-        closing; no adapter is closed twice.
+        final cleanup to finish. Concurrent callers wait for final cleanup, then
+        for any adapters still closing; no adapter is closed twice.
 
         Raises:
             ExceptionGroup: If closing some servers, the registry, or the retriever
                 failed; every other resource is still closed.
         """
         if self._closed:
+            await self._shutdown_complete.wait()
             await self._settle(self._shut_down)
             return
         self._closed = True
@@ -848,7 +850,10 @@ class MCPRuntime:
             )
             errors.extend(outcome for outcome in outcomes if isinstance(outcome, BaseException))
         finally:
-            await finish_before_cancelling(self._release_resources(errors))
+            try:
+                await finish_before_cancelling(self._release_resources(errors))
+            finally:
+                self._shutdown_complete.set()
         if errors:
             msg = "errors while closing the runtime"
             raise BaseExceptionGroup(msg, errors)
@@ -905,7 +910,10 @@ class MCPRuntime:
     async def _typed[C: Capability](self, capability_id: str, kind: type[C]) -> C:
         capability = await self._resolve(capability_id)
         if not isinstance(capability, kind):
-            msg = f"{capability_id!r} is a {capability.type}, not a {kind.__name__.lower()}"
+            msg = (
+                f"{redact_secrets(capability_id)!r} is a {capability.type}, "
+                f"not a {kind.__name__.lower()}"
+            )
             raise CapabilityTypeError(msg)
         return capability
 

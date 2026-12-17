@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 import retrievalloom
 from fastmcp import FastMCP
 from mcp import types
+from qdrant_client import AsyncQdrantClient
+from qdrant_client.models import Distance, VectorParams
+from retrievalloom.index.vector import QdrantVectorStore
 
 from mcp_capability_router import (
     AdapterPromptRequest,
@@ -21,9 +25,30 @@ from mcp_capability_router import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import AsyncGenerator, Sequence
 
     import pytest
+
+
+@asynccontextmanager
+async def shared_vector_store(dimensions: int) -> AsyncGenerator[QdrantVectorStore]:
+    """Keep actual Qdrant vectors outside the lifetime of either test engine."""
+    client = AsyncQdrantClient(location=":memory:")
+    prefix = "router_test"
+    store = QdrantVectorStore(client=client, collection_prefix=prefix)
+    try:
+        # A local client does not support the payload indexes that RetrievalLoom
+        # creates for a new server collection.
+        await client.create_collection(
+            f"{prefix}_{dimensions}",
+            vectors_config=VectorParams(size=dimensions, distance=Distance.COSINE),
+        )
+        try:
+            yield store
+        finally:
+            await store.close()
+    finally:
+        await client.close()
 
 
 def mcp_tool(name: str, description: str = "", **fields: Any) -> types.Tool:

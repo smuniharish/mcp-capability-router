@@ -250,8 +250,9 @@ class ResiliencePolicy(FrozenModel):
     """The timeout of each attempt, in seconds; none when `None`."""
 
     retry: AsyncRetrying | None = None
-    """The retry policy; a single attempt when `None`. The runtime always re-raises
-    the last error. Use `retry_if_exception(is_retryable)` as its predicate."""
+    """The retry policy; a single attempt when `None`. Only transient failures
+    are passed to the configured predicate. The runtime re-raises the last error
+    instead of calling a retry exhaustion callback."""
 
     retry_unsafe_tools: Flag = False
     """Whether tool calls are retried even when the tool is not idempotent. By

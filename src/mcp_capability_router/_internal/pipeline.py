@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import functools
+import inspect
 import logging
 import time
 from dataclasses import dataclass, field
@@ -13,19 +14,26 @@ from typing import TYPE_CHECKING, Any
 from fastmcp.telemetry import suppress_fastmcp_telemetry
 from purgatory import AsyncCircuitBreakerFactory
 from purgatory.domain.model import CLOSED, HALF_OPENED, OPENED, OpenedState
+from tenacity import retry_if_exception
 
 from ..contracts import InterceptorLike, InterceptorRequest, Operation, OperationContext
 from ..errors import CircuitOpenError
 from ..models import HealthState, Tool
 from ..otel import OpenTelemetryInterceptor
-from ..resilience import TRANSIENT_FAILURES, FailureCategory, ResiliencePolicy, categorize_failure
+from ..resilience import (
+    TRANSIENT_FAILURES,
+    FailureCategory,
+    ResiliencePolicy,
+    categorize_failure,
+    is_retryable,
+)
 from . import metrics
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from purgatory.domain.model import Context
-    from tenacity import AsyncRetrying
+    from tenacity import AsyncRetrying, RetryCallState
 
     from ..config import RuntimeConfig
 
@@ -78,6 +86,21 @@ def _may_retry(policy: ResiliencePolicy, context: OperationContext) -> bool:
     return isinstance(context.capability, Tool) and context.capability.idempotent
 
 
+def _transient_retries(retry: AsyncRetrying) -> AsyncRetrying:
+    allowed = retry_if_exception(is_retryable)
+    predicate = retry.retry
+
+    async def should_retry(state: RetryCallState) -> bool:
+        if not allowed(state):
+            return False
+        decision = predicate(state)
+        if inspect.isawaitable(decision):
+            return await decision
+        return decision
+
+    return retry.copy(retry=should_retry, reraise=True, retry_error_callback=None)
+
+
 @dataclass(slots=True)
 class _ServerState:
     """The resilience state of one server, derived from its policy."""
@@ -97,7 +120,7 @@ class _ServerState:
                 if policy.circuit_breaker is not None
                 else AsyncCircuitBreakerFactory()
             ),
-            retry=policy.retry.copy(reraise=True) if policy.retry is not None else None,
+            retry=_transient_retries(policy.retry) if policy.retry is not None else None,
             semaphore=(
                 asyncio.Semaphore(policy.max_concurrency)
                 if policy.max_concurrency is not None
@@ -180,10 +203,20 @@ class OperationPipeline:
         if state is None:
             # The server was removed while the operation was queued.
             state = _ServerState.create(self._policy)
+        deadline = asyncio.timeout(state.policy.deadline)
+        with metrics.within_deadline(deadline.when()):
+            return await self._run(state, context, action, deadline)
+
+    async def _run[T](
+        self,
+        state: _ServerState,
+        context: OperationContext,
+        action: Callable[[], Awaitable[T]],
+        deadline: asyncio.Timeout,
+    ) -> T:
         started = time.perf_counter()
         outcome = "failure"
         queued = True
-        deadline = asyncio.timeout(state.policy.deadline)
         try:
             # FastMCP's own spans, in-process servers included, would repeat the
             # router's span; the trace context still reaches the server.

@@ -164,7 +164,7 @@ def _causes(error: BaseException) -> Iterator[BaseException]:
 def _from_mcp_error(error: MCPError, failure: _HTTPFailure | None) -> Exception:
     invalid, protocol, connection_closed, request_timeout, internal = _codes()
     code = error.error.code
-    message = error.error.message
+    message = redact_secrets(error.error.message)
     if code == internal and failure is not None and failure.status is not None:
         # The transport's stand-in for a failed HTTP reply without a JSON-RPC error.
         return _from_status(failure.status, message, failure.retry_after)
@@ -206,19 +206,19 @@ def _translate_one(error: BaseException, failure: _HTTPFailure | None) -> Except
         case MCPCapabilityRouterError():
             return error
         case fastmcp_errors.ToolError():
-            return ToolExecutionError(str(error))
+            return ToolExecutionError(redact_secrets(str(error)))
         case fastmcp_errors.ResourceError():
-            return ResourceReadError(str(error))
+            return ResourceReadError(redact_secrets(str(error)))
         case fastmcp_errors.PromptError():
-            return PromptRetrievalError(str(error))
+            return PromptRetrievalError(redact_secrets(str(error)))
         case fastmcp_errors.AuthorizationError():
-            return AuthorizationError(str(error))
+            return AuthorizationError(redact_secrets(str(error)))
         case (
             fastmcp_errors.NotFoundError()
             | fastmcp_errors.ValidationError()
             | fastmcp_errors.DisabledError()
         ):
-            return InvalidRequestError(str(error))
+            return InvalidRequestError(redact_secrets(str(error)))
         case MCPError():
             return _from_mcp_error(error, failure)
         case httpx2.HTTPStatusError():

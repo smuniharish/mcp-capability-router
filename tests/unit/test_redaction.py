@@ -8,28 +8,36 @@ from typing import TYPE_CHECKING, Any
 
 import httpx2
 import pytest
+from fastmcp import exceptions as fastmcp_errors
 from fastmcp.server.auth import StaticTokenVerifier
+from mcp import types
+from mcp.shared.exceptions import MCPError
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import ValidationError
 
 from mcp_capability_router import (
+    CapabilityNotFoundError,
     CapabilityRequest,
+    CapabilityTypeError,
     ExecuteRequest,
     FastMCPConfig,
     GatewayConfig,
+    InvalidRequestError,
     MCPRuntime,
     OpenTelemetryConfig,
     Operation,
     OperationContext,
     PromptRequest,
     RefreshPolicy,
+    RefreshServersRequest,
     RegisterServerRequest,
     ResourceTemplateRequest,
     RuntimeConfig,
     ServerConnectionError,
     ServerRequest,
+    ToolExecutionError,
 )
 from mcp_capability_router._internal.translation import redact_secrets, translate_error
 from tests.support import FakeAdapter, mcp_resource, mcp_template
@@ -167,6 +175,68 @@ class TestValidationErrors:
 
 
 class TestErrors:
+    @pytest.mark.parametrize(
+        ("error", "kind"),
+        [
+            (fastmcp_errors.ToolError(f"request to {URL} failed"), ToolExecutionError),
+            (MCPError(types.INVALID_PARAMS, f"invalid URI {URL}"), InvalidRequestError),
+        ],
+    )
+    def test_server_errors_sanitize_the_message_as_well_as_the_chain(
+        self, error: Exception, kind: type[Exception]
+    ) -> None:
+        translated = translate_error(error)
+        assert isinstance(translated, kind)
+        assert "https://mcp.example.com/mcp" in str(translated)
+        assert_hidden(repr(translated), everything(translated))
+
+    @pytest.mark.parametrize(
+        ("path", "message"),
+        [("{", "invalid URI template"), ("{name}", "needs the variables")],
+    )
+    async def test_invalid_resource_template_requests_do_not_disclose_the_uri(
+        self, path: str, message: str
+    ) -> None:
+        template = f"https://admin:{PASSWORD}@files.example.com/{path}?token={TOKEN}"
+        adapter = FakeAdapter(templates=[mcp_template(template, "report")])
+        async with MCPRuntime() as runtime:
+            await runtime.register(
+                RegisterServerRequest(
+                    server_id="crm",
+                    adapter_factory=lambda: adapter,
+                    refresh=RefreshPolicy(on_register=True),
+                )
+            )
+            request = ResourceTemplateRequest(capability_id=f"crm:resource_template:{template}")
+            capability = await runtime.resolve(
+                CapabilityRequest(capability_id=request.capability_id)
+            )
+            with pytest.raises(InvalidRequestError, match=message) as caught:
+                await runtime.read_resource_template(request)
+        assert_hidden(
+            repr(request),
+            repr(capability),
+            repr(RefreshServersRequest(resource_ids={request.capability_id})),
+            repr(caught.value),
+            everything(caught.value),
+        )
+
+    async def test_capability_lookup_errors_do_not_disclose_resource_credentials(self) -> None:
+        capability_id = f"crm:resource:{URL}"
+        async with MCPRuntime() as runtime:
+            with pytest.raises(CapabilityNotFoundError) as missing:
+                await runtime.resolve(CapabilityRequest(capability_id=capability_id))
+            await runtime.register(
+                RegisterServerRequest(
+                    server_id="crm",
+                    adapter_factory=lambda: FakeAdapter(resources=[mcp_resource(URL, "report")]),
+                    refresh=RefreshPolicy(on_register=True),
+                )
+            )
+            with pytest.raises(CapabilityTypeError) as wrong_type:
+                await runtime.execute(ExecuteRequest(capability_id=capability_id))
+        assert_hidden(everything(missing.value), everything(wrong_type.value))
+
     def test_transport_errors_drop_the_chain_that_names_credentials(self) -> None:
         request = httpx2.Request("POST", URL)
         response = httpx2.Response(401, request=request)

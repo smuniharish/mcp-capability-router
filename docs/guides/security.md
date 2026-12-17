@@ -54,7 +54,7 @@ The router keeps credentials out of what it reports:
   `client_options`; the `repr` of `GatewayConfig` leaves out `server_options` and
   `code_mode_options`, which hold gateway authentication; the `repr` of requests and
   of `OperationContext` leaves out tool and prompt arguments.
-- Transport errors, such as an HTTP 401 or a refused connection, lose the user
+- Transport errors and FastMCP error replies lose the user
   information, query strings, and fragments of the URLs in their messages, and
   values labelled as credentials, such as `Authorization: Bearer …`, `password=…`,
   or `"api_key": "…"`, become `[redacted]`. When a chained cause would still show
@@ -68,8 +68,8 @@ The router keeps credentials out of what it reports:
 
 What the router cannot redact:
 
-- Error messages of tools, resources, and prompts, and errors that a server returns,
-  reach the caller as the server wrote them.
+- An error message can contain arbitrary secret text without a recognizable label
+  or URL. Don't put secrets into server error messages.
 - Libraries log on their own: HTTP clients can log request URLs, query strings
   included, and MCP servers launched over stdio write their own stderr. Keep secrets
   out of URLs, raise the level of loggers such as `httpx2` to `WARNING`, and

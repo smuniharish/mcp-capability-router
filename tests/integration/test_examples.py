@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 import pytest
 from langchain_core.embeddings import DeterministicFakeEmbedding
@@ -19,9 +21,12 @@ from langchain_core.messages import AIMessage
 from openai.types.chat import ChatCompletion
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.trace import SpanContext, SpanKind
+from qdrant_client import AsyncQdrantClient
+from qdrant_client.models import Distance, VectorParams
 
 from mcp_capability_router.integrations.langchain import LangChainEmbedder
 from tests.langchain_support import ScriptedChatModel
+from tests.support import shared_vector_store
 
 if TYPE_CHECKING:
     from types import ModuleType
@@ -88,13 +93,40 @@ async def test_semantic_retrieval(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 async def test_durable_index(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    example = load("18_durable_index.py")
     embedder = LangChainEmbedder(DeterministicFakeEmbedding(size=32))
-    await load("18_durable_index.py").main(tmp_path, embedder)
+    if url := os.environ.get("MCP_ROUTER_EXAMPLE_QDRANT_URL"):
+        await check_durable_server_example(example, tmp_path, embedder, url)
+    else:
+        async with shared_vector_store(dimensions=32) as store:
+            await example.main(tmp_path, embedder, store)
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == 4
+    assert lines[0] == "first: best match billing:tool:issue_refund"
     assert lines[0].removeprefix("first") == lines[2].removeprefix("restarted")
     assert lines[1] != "first: embedded 0 capability texts"
     assert lines[3] == "restarted: embedded 0 capability texts"
+
+
+async def check_durable_server_example(
+    example: ModuleType, tmp_path: Path, embedder: LangChainEmbedder, url: str
+) -> None:
+    client = AsyncQdrantClient(url=url, timeout=10)
+    unrelated = f"mcp_router_example_other_{uuid4().hex}"
+    try:
+        await client.create_collection(
+            unrelated, vectors_config=VectorParams(size=32, distance=Distance.COSINE)
+        )
+        before = await client.get_collections()
+        await example._run(tmp_path, embedder, url)
+        assert {item.name for item in (await client.get_collections()).collections} == {
+            item.name for item in before.collections
+        }
+    finally:
+        try:
+            await client.delete_collection(unrelated)
+        finally:
+            await client.close()
 
 
 async def test_agent_middleware(capsys: pytest.CaptureFixture[str]) -> None:

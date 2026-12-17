@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
 from refresh_engine import MetricMeasurement, MetricsSink
@@ -10,7 +13,7 @@ from refresh_engine import MetricMeasurement, MetricsSink
 from .translation import redact_secrets
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Generator, Mapping
 
 logger = logging.getLogger("mcp_capability_router")
 
@@ -20,6 +23,18 @@ QUEUE_WAIT = "mcp_capability_router.operation.queue_wait"
 RETRIES = "mcp_capability_router.retries"
 CIRCUIT_TRANSITIONS = "mcp_capability_router.circuit.transitions"
 
+_DEADLINE: ContextVar[float | None] = ContextVar("metrics_deadline", default=None)
+
+
+@contextmanager
+def within_deadline(when: float | None) -> Generator[None]:
+    """Prevent measurements from extending the operation's time budget."""
+    token = _DEADLINE.set(when)
+    try:
+        yield
+    finally:
+        _DEADLINE.reset(token)
+
 
 async def increment(
     sink: MetricsSink | None, name: str, value: int, attributes: Mapping[str, str]
@@ -28,9 +43,10 @@ async def increment(
     if sink is None:
         return
     try:
-        await sink.increment(MetricMeasurement(name=name, value=value, attributes=attributes))
+        async with asyncio.timeout_at(_DEADLINE.get()):
+            await sink.increment(MetricMeasurement(name=name, value=value, attributes=attributes))
     except Exception as error:
-        logger.error("Metrics sink failed to record %s: %s", name, redact_secrets(str(error)))
+        _log_failure(name, error)
 
 
 async def observe(
@@ -40,9 +56,18 @@ async def observe(
     if sink is None:
         return
     try:
-        await sink.observe(MetricMeasurement(name=name, value=value, attributes=attributes))
+        async with asyncio.timeout_at(_DEADLINE.get()):
+            await sink.observe(MetricMeasurement(name=name, value=value, attributes=attributes))
     except Exception as error:
-        logger.error("Metrics sink failed to record %s: %s", name, redact_secrets(str(error)))
+        _log_failure(name, error)
+
+
+def _log_failure(name: str, error: Exception) -> None:
+    logger.error(
+        "Metrics sink failed to record %s: %s",
+        name,
+        redact_secrets(str(error)) or type(error).__name__,
+    )
 
 
 class ServerScopedSink(MetricsSink):

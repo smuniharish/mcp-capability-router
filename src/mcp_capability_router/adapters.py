@@ -12,7 +12,7 @@ from fastmcp.client.transports import ClientTransport, SSETransport, StreamableH
 from pydantic import Field, model_validator
 
 from ._internal.model import FrozenModel
-from ._internal.translation import record_http_failure, translate_error, translated
+from ._internal.translation import record_http_failure, redact_secrets, translate_error, translated
 from .contracts import AdapterPromptRequest, AdapterToolRequest, MCPAdapter, ResourceReadRequest
 from .errors import InvalidRequestError, ToolExecutionError
 from .models import CapabilityType
@@ -221,7 +221,7 @@ class FastMCPAdapter(MCPAdapter):
             self._client.call_tool(name, dict(arguments), raise_on_error=False)
         )
         if result.is_error:
-            raise ToolExecutionError(_error_text(result) or f"tool {name!r} failed")
+            raise ToolExecutionError(redact_secrets(_error_text(result) or f"tool {name!r} failed"))
         return result
 
     async def read_resource(

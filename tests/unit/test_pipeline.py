@@ -9,18 +9,21 @@ import pytest
 from aiolimiter import AsyncLimiter
 from purgatory import AsyncCircuitBreakerFactory
 from pydantic import ValidationError
-from refresh_engine import InMemoryMetrics
+from refresh_engine import InMemoryMetrics, MetricMeasurement
 from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, wait_fixed
 
 from mcp_capability_router import (
     AuthenticationError,
+    AuthorizationError,
     CircuitOpenError,
     HealthState,
     Interceptor,
     InterceptorRequest,
+    InvalidRequestError,
     Operation,
     OperationContext,
     PromptRetrievalError,
+    ProtocolError,
     RateLimitError,
     ResiliencePolicy,
     ResourceReadError,
@@ -29,6 +32,7 @@ from mcp_capability_router import (
     ToolExecutionError,
     is_retryable,
 )
+from mcp_capability_router._internal.metrics import OPERATIONS, RETRIES
 from mcp_capability_router._internal.pipeline import OperationPipeline
 from mcp_capability_router.otel import OpenTelemetryInterceptor
 from tests.support import tool
@@ -36,6 +40,7 @@ from tests.support import tool
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
+    from tenacity import RetryCallState
 _RUNTIME_OPTIONS = {"max_concurrency", "interceptors", "metrics", "tracing"}
 
 
@@ -218,12 +223,57 @@ async def test_unrecognized_failures_open_the_circuit_but_are_not_retried() -> N
         calls += 1
         raise ValueError("unexpected")
 
-    pipeline = make_pipeline(retry=retrying())
+    pipeline = make_pipeline(retry=AsyncRetrying(stop=stop_after_attempt(3)))
     for _ in range(5):
         with pytest.raises(ValueError, match="unexpected"):
             await pipeline.run(context(), broken)
     assert calls == 5
     assert await pipeline.health("s") is HealthState.UNHEALTHY
+
+
+@pytest.mark.parametrize(
+    "kind", [AuthenticationError, AuthorizationError, InvalidRequestError, ProtocolError]
+)
+async def test_default_tenacity_predicate_does_not_retry_permanent_failures(
+    kind: type[Exception],
+) -> None:
+    calls = 0
+
+    async def rejected() -> str:
+        nonlocal calls
+        calls += 1
+        raise kind("rejected")
+
+    pipeline = make_pipeline(retry=AsyncRetrying(stop=stop_after_attempt(3)))
+    with pytest.raises(kind, match="rejected"):
+        await pipeline.run(context(), rejected)
+    assert calls == 1
+    assert await pipeline.health("s") is HealthState.HEALTHY
+
+
+async def test_custom_async_predicate_and_exhaustion_preserve_the_original_error() -> None:
+    attempts: list[int] = []
+    failure = RateLimitError("try later")
+
+    async def retry_rate_limits(state: RetryCallState) -> bool:
+        attempts.append(state.attempt_number)
+        assert state.outcome is not None
+        return state.outcome.exception() is failure
+
+    retry = AsyncRetrying(
+        stop=stop_after_attempt(2),
+        retry=retry_rate_limits,
+        retry_error_callback=lambda _: "not a tool result",
+    )
+    pipeline = make_pipeline(retry=retry)
+    with pytest.raises(RateLimitError) as caught:
+        await pipeline.run(context(), raising(failure))
+    assert caught.value is failure
+    assert attempts == [1, 2]
+
+    with pytest.raises(ServerConnectionError):
+        await pipeline.run(context(), raising(ServerConnectionError("offline")))
+    assert attempts == [1, 2, 1]
 
 
 async def test_exclusions_of_a_shared_factory_take_precedence() -> None:
@@ -556,6 +606,50 @@ async def test_the_deadline_bounds_every_retry_without_opening_the_circuit() -> 
     outcome = "mcp_capability_router.operations{operation=call_tool,outcome=failure,server_id=s}"
     assert counters[outcome] == 1
     await pipeline.aclose()
+
+
+@pytest.mark.parametrize("blocked_metric", [OPERATIONS, RETRIES])
+async def test_slow_metrics_cannot_extend_the_operation_deadline(
+    blocked_metric: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    recording = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    class SlowMetrics(InMemoryMetrics):
+        async def increment(self, measurement: MetricMeasurement[int], /) -> None:
+            if measurement.name == blocked_metric:
+                recording.set()
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    cancelled.set()
+            await super().increment(measurement)
+
+    async def flaky() -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise ServerConnectionError("offline")
+        await asyncio.Event().wait()
+
+    calls = 0
+    pipeline = make_pipeline(deadline=0.1, retry=retrying(), metrics=SlowMetrics())
+    try:
+        async with asyncio.timeout(1):
+            if blocked_metric == OPERATIONS:
+                assert await pipeline.run(context(), ok) == "ok"
+            else:
+                with pytest.raises(TimeoutError) as raised:
+                    await pipeline.run(context(), flaky)
+                assert raised.value.__notes__ == [
+                    "call_tool on server 's' exceeded the deadline of 0.1s"
+                ]
+                assert calls == 2
+        assert recording.is_set()
+        assert cancelled.is_set()
+        assert f"Metrics sink failed to record {blocked_metric}: TimeoutError" in caplog.text
+    finally:
+        await pipeline.aclose()
 
 
 async def test_the_deadline_covers_the_wait_for_a_slot() -> None:

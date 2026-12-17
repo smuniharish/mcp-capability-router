@@ -184,6 +184,7 @@ class TestFastMCPAdapter:
         [blob] = await adapter.read_resource(ResourceReadRequest(uri="resource://images/pixel"))
         assert isinstance(blob, types.BlobResourceContents)
         assert base64.b64decode(blob.blob) == b"\x89PNG\r\n"
+
         rendered = await adapter.get_prompt(
             AdapterPromptRequest(name="summarize", arguments={"topic": "MCP"})
         )
@@ -193,6 +194,15 @@ class TestFastMCPAdapter:
             await adapter.read_resource(ResourceReadRequest(uri="resource://missing"))
         with pytest.raises(InvalidRequestError, match="Unknown prompt"):
             await adapter.get_prompt(AdapterPromptRequest(name="missing", arguments={}))
+
+    async def test_tool_error_results_are_redacted(self, adapter: FastMCPAdapter) -> None:
+        reason = "failed at https://user:test-password@files.example.test/notes?token=test-token"
+        with pytest.raises(
+            ToolExecutionError, match=r"https://files\.example\.test/notes"
+        ) as caught:
+            await adapter.call_tool(AdapterToolRequest(name="fail", arguments={"reason": reason}))
+        assert "test-password" not in str(caught.value)
+        assert "test-token" not in str(caught.value)
 
     async def test_lists_and_reads_resource_templates(self) -> None:
         server = FastMCP("weather")

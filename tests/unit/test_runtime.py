@@ -754,6 +754,31 @@ class TestClose:
             "registry down",
         ]
 
+    async def test_concurrent_close_waits_for_shared_registry_cleanup(self) -> None:
+        class GatedRegistry(InMemoryRegistry):
+            def __init__(self) -> None:
+                super().__init__()
+                self.closing = asyncio.Event()
+                self.release = asyncio.Event()
+                self.closes = 0
+
+            async def close(self) -> None:
+                self.closes += 1
+                self.closing.set()
+                await self.release.wait()
+
+        registry = GatedRegistry()
+        runtime = MCPRuntime(RuntimeConfig(registry=registry))
+        first = asyncio.create_task(runtime.close())
+        await registry.closing.wait()
+        second = asyncio.create_task(runtime.close())
+        await asyncio.sleep(0)
+        returned_early = second.done()
+        registry.release.set()
+        await asyncio.gather(first, second)
+        assert not returned_early
+        assert registry.closes == 1
+
     async def test_cancelled_close_still_closes_the_registry(self) -> None:
         class Recording(InMemoryRegistry):
             closed = False

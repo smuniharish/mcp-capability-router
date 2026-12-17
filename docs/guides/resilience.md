@@ -69,6 +69,9 @@ the call for you, such as a LangChain tool or a gateway request, so there is no
 place to wrap it in `asyncio.timeout`. An operation that runs out of it raises
 `TimeoutError` with a note naming the deadline; the expiry is not retried and does
 not count toward the circuit, because the caller's budget ran out, not the server.
+Router metric writes share that budget. If a sink write times out, the router
+logs the failure without replacing a completed result or the operation's error.
+Custom sinks must cooperate with cancellation.
 
 ```python
 ResiliencePolicy(operation_timeout=10, queue_timeout=5, deadline=30)
@@ -77,9 +80,10 @@ ResiliencePolicy(operation_timeout=10, queue_timeout=5, deadline=30)
 ## Retries
 
 `retry` takes a tenacity `AsyncRetrying` policy that decides how many attempts to make
-and how long to wait between them. The runtime always re-raises the error of the last
-attempt, never a tenacity `RetryError`. Use `retry_if_exception(is_retryable)` as the
-predicate, so that only failures that can pass on another attempt are retried.
+and how long to wait between them. The runtime permits retries only for transient
+failures, even with Tenacity's default predicate. A custom predicate can narrow
+that set. On exhaustion the runtime re-raises the last failure rather than
+returning a value from a Tenacity exhaustion callback.
 
 Tool calls are retried only when marked read-only or idempotent by their server.
 `retry_unsafe_tools=True` explicitly permits other tool retries; use it only when

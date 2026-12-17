@@ -76,6 +76,18 @@ All notable changes are recorded here using
 
 ### Fixed
 
+- Router metric writes honor the operation deadline, including after an operation
+  completes or a retry is cancelled.
+
+- Configured Tenacity policies cannot retry permanent failures or turn exhausted
+  retries into a successful-looking return value.
+- FastMCP error replies and resource lookup and template errors redact URI
+  credentials before reaching callers. Resource representations and cache writes
+  no longer disclose URI credentials or raw cache keys respectively.
+- Concurrent runtime closes wait for shared registry, retrieval, and pipeline
+  cleanup before returning.
+- Durable example coverage uses a real Qdrant server to avoid the upstream
+  SQLite probe leak in Qdrant's file-backed local mode.
 - `LoomRetriever.close` waits for running queries before closing the engine, closes
   it exactly once however many callers close concurrently, and reports a failed
   close to the next `close` when its caller was cancelled. A query or refresh that
